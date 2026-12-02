@@ -1,11 +1,49 @@
 # Game events
 
-The backend publishes every change to a game as a JSON event on Kafka.
-Browser clients and lanceBot will not read Kafka directly; they will get
-these events over WebSockets (not built yet). This document is the event
-contract either way.
+The backend publishes every change to a game as a JSON event. Clients
+(the browser and lanceBot) receive events over a WebSocket using STOMP.
+Internally, events travel through Kafka first. The JSON is the same in
+both places.
 
-## Topic
+```
+Game ─▶ Kafka topic ─▶ relay ─▶ STOMP broker ─▶ /topic/games/{gameId} ─▶ clients
+```
+
+## Receiving events (clients)
+
+1.  Open a WebSocket to `ws://<host>:8080/ws`.
+2.  Send a STOMP `CONNECT` frame; the server answers `CONNECTED`.
+3.  `SUBSCRIBE` to `/topic/games/{gameId}`.
+4.  Each event arrives as a `MESSAGE` frame with
+    `content-type:application/json` and the event as its body.
+
+A subscription gets no reply from the server, and only events published
+after it are delivered. Follow the steps in
+[Using `sequence` to stay in sync](#using-sequence-to-stay-in-sync) to
+fill in what came before.
+
+Clients can only receive. A client that `SEND`s to `/topic/...` gets an
+`ERROR` frame and is disconnected; only the server publishes game
+events. Actions such as joining and claiming use the REST API.
+
+Browsers may only connect from an allowed origin
+(`bingo.websocket.allowed-origins`, by default `http://localhost:*`).
+
+A STOMP frame on the wire looks like this (`^@` is the NUL byte that
+ends every frame):
+
+```
+MESSAGE
+destination:/topic/games/8a19dd63-6e3c-4b1e-81e7-b64ff793aba4
+content-type:application/json
+subscription:sub-0
+message-id:48e4a0ed-622a-4c6e-aeaf-013602e63826-0
+content-length:220
+
+{"type":"NumberCalled","eventId":"7562...","gameId":"8a19...","sequence":5,...}^@
+```
+
+## Kafka topic
 
 | | |
 |---|---|
@@ -61,6 +99,10 @@ Players are identified by name.
 
 Claims that do not win, and the end of the numbers, publish nothing yet.
 
+`GameCreated` is on the Kafka topic, but a WebSocket client will not
+normally see it: it can only subscribe once it knows the game's ID, by
+which time the game exists.
+
 ## Using `sequence` to stay in sync
 
 The REST game view (`GET /api/games/{gameId}`) has the same `sequence`:
@@ -83,3 +125,8 @@ Kafka producer retries failed sends for up to two minutes. If Kafka is
 unavailable longer than that, the event is logged and lost, and the game
 carries on; clients recover with the steps above. The game's state on
 the server is always the source of truth.
+
+Each backend instance reads the topic with its own consumer group,
+starting from the newest event. For a second or two after an instance
+starts, while its consumer connects to Kafka, events are not relayed to
+its WebSocket clients. The steps above cover that too.

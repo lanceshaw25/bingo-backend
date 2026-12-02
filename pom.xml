@@ -39,6 +39,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
+		<!-- WebSocket support, plus Spring's STOMP messaging and in-memory broker -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-websocket</artifactId>
+		</dependency>
 		<!-- OpenAPI spec at /v3/api-docs and Swagger UI at /swagger-ui.html -->
 		<dependency>
 			<groupId>org.springdoc</groupId>

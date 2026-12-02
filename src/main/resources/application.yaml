@@ -4,7 +4,19 @@ spring:
 
   kafka:
     consumer:
-      auto-offset-reset: earliest
+      # Where a consumer group with no saved position starts reading. Each backend instance
+      # uses a new group (see GameEventRelay), and events from before it started have no one
+      # to go to, so start at the newest. Clients catch up from the REST game view.
+      auto-offset-reset: latest
+      # Values are JSON. ErrorHandlingDeserializer wraps the JSON one so a message that cannot
+      # be parsed is logged and skipped instead of being retried forever (a "poison pill").
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        # Messages have no type header (see the producer below), so always read GameEventMessage;
+        # its "type" field picks the record.
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: dev.lshaw.bingo.events.GameEventMessage
     producer:
       # Keys are game IDs (strings, the default serializer); values are JSON.
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer

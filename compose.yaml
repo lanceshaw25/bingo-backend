@@ -18,6 +18,10 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # A new consumer group normally waits 3s for more members before getting partitions.
+      # Each backend instance has its own one-member group, so skip the wait; otherwise events
+      # published in the first seconds after startup are not relayed to WebSocket clients.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
 
   kafka-ui:

@@ -289,17 +289,32 @@ strategies until the core game works.
     delivery would take a transactional outbox (events saved in a
     database with the state change, then published by a relay), which
     only makes sense once games are stored in a database.
+-   **Live updates to clients.** Clients subscribe over WebSocket using
+    STOMP, to `/topic/games/{gameId}`. Each backend instance reads the
+    Kafka topic and relays every event to its own in-memory STOMP
+    broker. Going through Kafka rather than straight from the game means
+    a client connected to one instance gets events for a game running on
+    another. Clients cannot publish to `/topic/...`, so they cannot fake
+    events.
+-   **More than one backend instance.** Kafka shares a group's
+    partitions among its members, so instances in one group would each
+    see only some games' events. Each instance uses its own consumer
+    group (`bingo-backend-<random UUID>`) and starts at the newest event,
+    since a new instance has no clients waiting for old ones. A
+    restarted instance gets a new group; Kafka cleans up abandoned
+    groups after a week. The in-memory broker only knows its own
+    instance's clients, which is fine because every instance relays
+    every event.
 
 ## Open design questions
 
 -   **When the numbers run out.** After all 75 numbers are called with
     no winning claim, the game stays `IN_PROGRESS` forever. Decide
     whether it should end, and whether that needs its own event.
--   **More than one backend instance.** Players are WebSocket clients,
-    not Kafka consumers. A single instance needs no special handling,
-    but instances sharing a consumer group would each receive only some
-    events, so players connected to one would miss numbers. Each
-    instance would need its own group.
+-   **Games live in one instance's memory.** Events reach every
+    instance, but REST calls for a game only work on the instance that
+    holds it. Running more than one instance for real needs shared game
+    state or routing requests by game.
 
 ## Working style
 

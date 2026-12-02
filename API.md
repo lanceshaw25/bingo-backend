@@ -1,8 +1,8 @@
 # Bingo REST API
 
 The HTTP contract shared by every client: the React frontend, lanceBot,
-and anything else. Live updates over WebSockets are not built yet; until
-then, clients poll `GET /api/games/{gameId}`.
+and anything else. For live updates as they happen, subscribe over
+WebSocket; see [EVENTS.md](EVENTS.md).
 
 All requests and responses are JSON. IDs are UUIDs.
 

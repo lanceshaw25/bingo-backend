@@ -7,9 +7,9 @@ import org.springframework.kafka.config.TopicBuilder;
 
 /** The Kafka topic for game events. */
 @Configuration
-class GameEventsConfig {
+public class GameEventsConfig {
 
-	static final String TOPIC = "bingo.game-events";
+	public static final String TOPIC = "bingo.game-events";
 
 	/**
 	 * Spring's KafkaAdmin creates this topic at startup if it does not exist. Three partitions let

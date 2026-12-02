@@ -21,6 +21,7 @@ Once it is running:
 
 -   Swagger UI (browse and try the REST API): <http://localhost:8080/swagger-ui.html>
 -   OpenAPI spec: <http://localhost:8080/v3/api-docs>
+-   Live game events (STOMP over WebSocket): `ws://localhost:8080/ws`
 -   Kafka UI: <http://localhost:8081>
 
 ## Test
