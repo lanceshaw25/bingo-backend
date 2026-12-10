@@ -92,8 +92,9 @@ public class GameController {
 	}
 
 	@Operation(summary = "Claim Bingo", description = """
-			Checked against your card and the numbers the server has called. `NO_BINGO` has \
-			no penalty.""")
+			Checked against your card and the numbers the server has called. `NO_BINGO` is a \
+			strike, announced to every player; too many strikes and you are disqualified \
+			(`bingo.max-strikes`, 3 by default).""")
 	@PostMapping("/{gameId}/players/{playerId}/claims")
 	public ClaimResponse claimBingo(@PathVariable UUID gameId, @PathVariable UUID playerId) {
 		return ClaimResponse.from(games.claimBingo(new GameId(gameId), new PlayerId(playerId)));

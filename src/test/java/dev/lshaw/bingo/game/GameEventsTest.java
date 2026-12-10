@@ -116,7 +116,7 @@ class GameEventsTest {
 		game.callNextNumber();
 
 		assertThat(game.claimBingo(lance.id())).isInstanceOf(ClaimResult.NoBingo.class);
-		assertThat(lastEvent()).isEqualTo(new GameEvent.ClaimRejected(game.id(), 5, lance.id(), "Lance"));
+		assertThat(lastEvent()).isEqualTo(new GameEvent.ClaimRejected(game.id(), 5, lance.id(), "Lance", 1, 2));
 		assertThat(game.snapshot().sequence()).isEqualTo(5);
 	}
 
@@ -169,5 +169,39 @@ class GameEventsTest {
 		locked.callNextNumber();
 
 		assertThat(heldLock).hasSize(3).containsOnly(true);
+	}
+
+	@Test
+	void strikingOutTheLastPlayerDisqualifiesThemAndEndsTheGame() {
+		Player lance = game.join("Lance");
+		game.start(); // events 1-3
+		for (int i = 0; i < 3; i++) {
+			game.claimBingo(lance.id());
+		}
+
+		assertThat(events.subList(3, events.size())).containsExactly(
+				new GameEvent.ClaimRejected(game.id(), 4, lance.id(), "Lance", 1, 2),
+				new GameEvent.ClaimRejected(game.id(), 5, lance.id(), "Lance", 2, 1),
+				new GameEvent.ClaimRejected(game.id(), 6, lance.id(), "Lance", 3, 0),
+				new GameEvent.PlayerDisqualified(game.id(), 7, lance.id(), "Lance"),
+				new GameEvent.GameEnded(game.id(), 8));
+
+		game.claimBingo(lance.id());
+		assertThat(events).as("nothing after the game ends").hasSize(8);
+	}
+
+	@Test
+	void claimsByADisqualifiedPlayerAreNotAnnounced() {
+		Player lance = game.join("Lance");
+		game.join("Bot");
+		game.start();
+		for (int i = 0; i < 3; i++) {
+			game.claimBingo(lance.id());
+		}
+		int count = events.size();
+
+		assertThat(game.claimBingo(lance.id())).isInstanceOf(ClaimResult.Disqualified.class);
+		assertThat(events).hasSize(count);
+		assertThat(lastEvent()).isInstanceOf(GameEvent.PlayerDisqualified.class);
 	}
 }

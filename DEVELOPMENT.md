@@ -313,9 +313,16 @@ strategies until the core game works.
     who missed their Bingo. Ties are broken at random. `GameWon` says
     whether the win was claimed. `Game` stays free of clocks: the
     service schedules when the last chance ends.
--   **Wrong claims are public.** A claim without Bingo has no penalty,
-    but a `ClaimRejected` event tells every player, so pressing Bingo
-    just in case costs some embarrassment.
+-   **Wrong claims are public, and three strikes and you're out.** A
+    claim without Bingo is a strike, and a `ClaimRejected` event tells
+    every player, so pressing Bingo just in case costs some
+    embarrassment. At `bingo.max-strikes` (3) the player is
+    disqualified, not removed: they keep their name and can watch, but
+    cannot claim or be awarded the win. Keeping them in the game means
+    names stay unique and the history stays readable. If every player
+    is disqualified, the game ends with no winner (`GameEnded`) rather
+    than calling numbers for nobody. Player IDs are secret, so only a
+    player can strike themselves out.
 -   **Browser origins.** The React app is served from a different
     origin than the backend (another port in development), so the REST
     API needs CORS and the WebSocket endpoint needs an origin check. One

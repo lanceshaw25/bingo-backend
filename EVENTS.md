@@ -96,18 +96,26 @@ Players are identified by name.
 | `PlayerJoined` | A player joins | `name` |
 | `GameStarted` | The game starts | `players`: names, in join order |
 | `NumberCalled` | A number is called | `number`, `column` (`B`-`O`), `calledCount` (including this one) |
-| `ClaimRejected` | A player claims Bingo without a complete line | `name` |
+| `ClaimRejected` | A player claims Bingo without a complete line: a strike | `name`, `strikes` (including this one), `strikesLeft` |
+| `PlayerDisqualified` | A player used up their strikes | `name` |
 | `LastChance` | All 75 numbers are called and no one has won | `until`: when claims close (ISO-8601, UTC) |
 | `GameWon` | Someone wins; the game is finished | `winner` (name), `lines`, `claimed` |
+| `GameEnded` | Every player was disqualified; the game is finished with no winner | none |
 
 `ClaimRejected` lets every player see a wrong claim, to discourage
-pressing the button just in case. Claims before the game starts or
-after it ends are not announced.
+pressing the button just in case. When `strikesLeft` is 0,
+`PlayerDisqualified` follows, and if that was the last player still in,
+`GameEnded` follows that. Claims before the game starts, after it ends,
+or by a disqualified player are not announced. See
+[API.md](API.md#claim-bingo).
+
+A game is over after either `GameWon` or `GameEnded`.
 
 `LastChance` comes right after the 75th `NumberCalled`. If no one claims
 by `until`, the server ends the game with a `GameWon` that has
 `claimed: false`: the win goes to the player whose card completed a line
-first, and `lines` are the lines that completed then. A `GameWon` from a
+first among players who are not disqualified, and `lines` are the lines
+that completed then. A `GameWon` from a
 claim has `claimed: true`, and `lines` are every complete line on the
 winner's card, as in the claim response. See
 [API.md](API.md#when-the-numbers-run-out).

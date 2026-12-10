@@ -50,7 +50,7 @@ class GameControllerTest {
 
 		@Bean
 		GameService gameService(ManualTaskScheduler scheduler) {
-			return new GameService(scheduler, new Random(1), new BingoProperties(Duration.ofSeconds(5), Duration.ofSeconds(30)),
+			return new GameService(scheduler, new Random(1), new BingoProperties(Duration.ofSeconds(5), Duration.ofSeconds(30), 3),
 					GameEventListener.NONE);
 		}
 	}
@@ -276,7 +276,32 @@ class GameControllerTest {
 		mvc.perform(post("/api/games/{g}/players/{p}/claims", gameId, playerId))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.result").value("NO_BINGO"))
-				.andExpect(jsonPath("$.lines").isEmpty());
+				.andExpect(jsonPath("$.lines").isEmpty())
+				.andExpect(jsonPath("$.strikes").value(1))
+				.andExpect(jsonPath("$.strikesLeft").value(2));
+	}
+
+	@Test
+	void threeStrikesDisqualify() throws Exception {
+		String gameId = createGame();
+		String playerId = join(gameId, "Lance");
+		join(gameId, "Bot");
+		mvc.perform(post("/api/games/{id}/start", gameId));
+		for (int i = 0; i < 3; i++) {
+			mvc.perform(post("/api/games/{g}/players/{p}/claims", gameId, playerId));
+		}
+
+		mvc.perform(post("/api/games/{g}/players/{p}/claims", gameId, playerId))
+				.andExpect(jsonPath("$.result").value("DISQUALIFIED"))
+				.andExpect(jsonPath("$.strikes").isEmpty());
+		mvc.perform(get("/api/games/{g}/players/{p}", gameId, playerId))
+				.andExpect(jsonPath("$.strikes").value(3))
+				.andExpect(jsonPath("$.disqualified").value(true));
+		mvc.perform(get("/api/games/{id}", gameId))
+				.andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+				.andExpect(jsonPath("$.players.length()").value(2))
+				.andExpect(jsonPath("$.disqualified[0]").value("Lance"))
+				.andExpect(jsonPath("$.disqualified.length()").value(1));
 	}
 
 	@Test

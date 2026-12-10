@@ -155,6 +155,8 @@ class GameEventsKafkaTest {
 		String rejected = eventsFor(game, events -> countOf(events, "ClaimRejected") == 1).stream()
 				.map(ConsumerRecord::value).filter(json -> type(json).equals("ClaimRejected")).findFirst().orElseThrow();
 		assertThat(JsonPath.<String>read(rejected, "$.name")).isEqualTo("Lance");
+		assertThat(JsonPath.<Integer>read(rejected, "$.strikes")).isEqualTo(1);
+		assertThat(JsonPath.<Integer>read(rejected, "$.strikesLeft")).isEqualTo(2);
 		assertThat(rejected).doesNotContain(lance.id().toString());
 	}
 

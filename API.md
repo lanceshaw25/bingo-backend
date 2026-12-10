@@ -115,17 +115,32 @@ them is picked at random. The game view then shows `winClaimed: false`.
 `POST /api/games/{gameId}/players/{playerId}/claims` (no body) → `200 OK`
 
 ``` json
-{"result": "WON", "lines": ["ROW_3", "DIAGONAL_UP"]}
+{"result": "WON", "lines": ["ROW_3", "DIAGONAL_UP"], "strikes": null, "strikesLeft": null}
 ```
 
 | `result` | Meaning |
 |---|---|
 | `WON` | Valid claim. You won and the game is finished. `lines` lists your complete lines. |
-| `NO_BINGO` | Your card has no complete line yet. You stay in the game, but every player is told you claimed wrongly (a `ClaimRejected` event). |
-| `GAME_NOT_IN_PROGRESS` | The game has not started, or someone else already won. |
+| `NO_BINGO` | Your card has no complete line yet. That is a strike; see below. |
+| `DISQUALIFIED` | You were disqualified earlier and cannot claim. |
+| `GAME_NOT_IN_PROGRESS` | The game has not started, or it has ended. |
 
 The server checks the claim against your card and the numbers it has
 called. It does not use anything the client has marked.
+
+**Strikes.** Each `NO_BINGO` is a strike, and every player is told (a
+`ClaimRejected` event). The response says how many you have:
+
+``` json
+{"result": "NO_BINGO", "lines": [], "strikes": 2, "strikesLeft": 1}
+```
+
+When `strikesLeft` reaches 0 you are disqualified
+(`bingo.max-strikes`, 3 by default). You stay in the game and can
+watch, but you cannot claim, and you cannot be awarded the win when the
+numbers run out. If every player is disqualified, the game ends with no
+winner. Claims before the game starts or after it ends are not strikes.
+`strikes` and `strikesLeft` are `null` for the other results.
 
 Line names: `ROW_1`-`ROW_5` (top to bottom), `COLUMN_B`, `COLUMN_I`,
 `COLUMN_N`, `COLUMN_G`, `COLUMN_O`, `DIAGONAL_DOWN` (top left to bottom
@@ -141,6 +156,7 @@ right), and `DIAGONAL_UP` (bottom left to top right).
   "status": "IN_PROGRESS",
   "players": ["Lance", "Bot"],
   "calledNumbers": [70, 72, 30],
+  "disqualified": [],
   "winner": null,
   "winClaimed": null,
   "lastChanceUntil": null,
@@ -151,7 +167,10 @@ right), and `DIAGONAL_UP` (bottom left to top right).
 -   `status`: `WAITING_FOR_PLAYERS`, then `IN_PROGRESS`, then `FINISHED`.
 -   `calledNumbers`: in the order they were called. The last one is the
     most recent.
--   `winner`: the winner's name, or `null`.
+-   `disqualified`: names of players disqualified for too many wrong
+    claims. They are still listed in `players`.
+-   `winner`: the winner's name, or `null`. A `FINISHED` game has no
+    winner if every player was disqualified.
 -   `winClaimed`: `true` if the winner claimed Bingo, `false` if no one
     claimed and the server awarded the win (see
     [When the numbers run out](#when-the-numbers-run-out)), `null` while
@@ -173,12 +192,17 @@ right), and `DIAGONAL_UP` (bottom left to top right).
     [ 2, 26,  0, 58, 65],
     [ 8, 25, 40, 52, 70],
     [ 5, 23, 38, 57, 66]
-  ]
+  ],
+  "strikes": 0,
+  "disqualified": false
 }
 ```
 
 `card` is five rows, top to bottom. Each row is B, I, N, G, O from left
 to right. `0` is the free center square.
+
+`strikes` counts your wrong claims; `disqualified` is `true` once they
+reach the limit. See [Claim Bingo](#claim-bingo).
 
 ## Errors
 

@@ -12,15 +12,21 @@ import java.util.Objects;
  * @param callInterval how long to wait between called numbers ({@code bingo.call-interval})
  * @param lastChance how long players can still claim after the last number is called, before the
  *     win goes to whoever had Bingo first ({@code bingo.last-chance})
+ * @param maxStrikes how many strikes (claims without Bingo) disqualify a player
+ *     ({@code bingo.max-strikes})
  */
 @ConfigurationProperties("bingo")
 public record BingoProperties(
 		@DefaultValue("5s") Duration callInterval,
-		@DefaultValue("60s") Duration lastChance) {
+		@DefaultValue("60s") Duration lastChance,
+		@DefaultValue("3") int maxStrikes) {
 
 	public BingoProperties {
 		requirePositive(callInterval, "bingo.call-interval");
 		requirePositive(lastChance, "bingo.last-chance");
+		if (maxStrikes < 1) {
+			throw new IllegalArgumentException("bingo.max-strikes must be at least 1, but was " + maxStrikes);
+		}
 	}
 
 	private static void requirePositive(Duration duration, String name) {

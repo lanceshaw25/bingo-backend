@@ -61,12 +61,36 @@ public sealed interface GameEvent {
 		}
 	}
 
-	/** A player claimed Bingo without a complete line. Announced to discourage guessing. */
-	record ClaimRejected(GameId gameId, long sequence, PlayerId playerId, String name) implements GameEvent {
+	/**
+	 * A player claimed Bingo without a complete line and got a strike. Announced to discourage
+	 * guessing.
+	 *
+	 * @param strikes the player's strikes, including this one
+	 * @param strikesLeft how many more wrong claims disqualify the player; 0 means this one did,
+	 *     and {@link PlayerDisqualified} follows
+	 */
+	record ClaimRejected(GameId gameId, long sequence, PlayerId playerId, String name, int strikes, int strikesLeft)
+			implements GameEvent {
 		public ClaimRejected {
 			Objects.requireNonNull(gameId, "gameId");
 			Objects.requireNonNull(playerId, "playerId");
 			Objects.requireNonNull(name, "name");
+		}
+	}
+
+	/** A player used up their strikes. They stay in the game but cannot claim or win. */
+	record PlayerDisqualified(GameId gameId, long sequence, PlayerId playerId, String name) implements GameEvent {
+		public PlayerDisqualified {
+			Objects.requireNonNull(gameId, "gameId");
+			Objects.requireNonNull(playerId, "playerId");
+			Objects.requireNonNull(name, "name");
+		}
+	}
+
+	/** The game finished with no winner, because every player was disqualified. */
+	record GameEnded(GameId gameId, long sequence) implements GameEvent {
+		public GameEnded {
+			Objects.requireNonNull(gameId, "gameId");
 		}
 	}
 

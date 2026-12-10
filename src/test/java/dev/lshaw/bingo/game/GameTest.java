@@ -425,4 +425,101 @@ class GameTest {
 		assertThat(tiedWinnerPositions).as("tied games found").hasSize(20);
 		assertThat(tiedWinnerPositions).as("not always the first tied player").anyMatch(i -> i > 0);
 	}
+
+	// --- Strikes for wrong claims ---
+
+	/** Claims wrongly until the player is disqualified. Call before any number is called. */
+	private static void strikeOut(Game game, Player player) {
+		while (!game.player(player.id()).orElseThrow().disqualified()) {
+			assertThat(game.claimBingo(player.id())).isInstanceOf(ClaimResult.NoBingo.class);
+		}
+	}
+
+	@Test
+	void wrongClaimsAreStrikesAndTheThirdDisqualifies() {
+		Game game = newGame();
+		Player lance = game.join("Lance");
+		game.join("Bot");
+		game.start();
+
+		assertThat(game.claimBingo(lance.id())).isEqualTo(new ClaimResult.NoBingo(1, 2));
+		assertThat(game.claimBingo(lance.id())).isEqualTo(new ClaimResult.NoBingo(2, 1));
+		assertThat(game.player(lance.id()).orElseThrow().disqualified()).isFalse();
+		assertThat(game.claimBingo(lance.id())).isEqualTo(new ClaimResult.NoBingo(3, 0));
+
+		Player now = game.player(lance.id()).orElseThrow();
+		assertThat(now.strikes()).isEqualTo(3);
+		assertThat(now.disqualified()).isTrue();
+		assertThat(game.snapshot().players()).extracting(Player::name).as("still in the game")
+				.containsExactly("Lance", "Bot");
+		assertThat(game.claimBingo(lance.id())).isEqualTo(new ClaimResult.Disqualified());
+		assertThat(game.status()).as("Bot can still win").isEqualTo(IN_PROGRESS);
+	}
+
+	@Test
+	void disqualifiedPlayerCannotWinEvenWithBingo() {
+		Game game = newGame();
+		Player lance = game.join("Lance");
+		game.join("Bot");
+		game.start();
+		strikeOut(game, lance);
+		callAll(game);
+
+		assertThat(game.claimBingo(lance.id())).isEqualTo(new ClaimResult.Disqualified());
+		assertThat(game.winner()).isEmpty();
+	}
+
+	@Test
+	void lastChanceOnlyConsidersPlayersStillIn() {
+		// Ann is struck out, so Bob wins whoever had Bingo first.
+		for (int seed = 0; seed < 10; seed++) {
+			Game game = new Game(GameId.random(), new Random(seed));
+			Player ann = game.join("Ann");
+			Player bob = game.join("Bob");
+			game.start();
+			strikeOut(game, ann);
+			callAll(game);
+
+			assertThat(game.endLastChance()).as("seed %d", seed).map(Player::id).contains(bob.id());
+		}
+	}
+
+	@Test
+	void whenEveryoneIsDisqualifiedTheGameEndsWithNoWinner() {
+		Game game = newGame();
+		Player ann = game.join("Ann");
+		Player bob = game.join("Bob");
+		game.start();
+		strikeOut(game, ann);
+		assertThat(game.status()).isEqualTo(IN_PROGRESS);
+		strikeOut(game, bob);
+
+		assertThat(game.status()).isEqualTo(FINISHED);
+		assertThat(game.winner()).isEmpty();
+		assertThat(game.tryCallNextNumber()).isEmpty();
+		assertThat(game.claimBingo(ann.id())).isEqualTo(new ClaimResult.GameNotInProgress(FINISHED));
+	}
+
+	@Test
+	void claimsWhenTheGameIsNotInProgressAreNotStrikes() {
+		Game game = newGame();
+		Player lance = game.join("Lance");
+		for (int i = 0; i < 5; i++) {
+			game.claimBingo(lance.id());
+		}
+		assertThat(game.player(lance.id()).orElseThrow().strikes()).isZero();
+	}
+
+	@Test
+	void strikeLimitIsConfigurable() {
+		Game game = new Game(GameId.random(), new Random(1), GameEventListener.NONE, 1);
+		Player lance = game.join("Lance");
+		game.join("Bot");
+		game.start();
+
+		assertThat(game.claimBingo(lance.id())).isEqualTo(new ClaimResult.NoBingo(1, 0));
+		assertThat(game.player(lance.id()).orElseThrow().disqualified()).isTrue();
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> new Game(GameId.random(), new Random(1), GameEventListener.NONE, 0));
+	}
 }

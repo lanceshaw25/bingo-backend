@@ -32,7 +32,7 @@ class GameServiceTest {
 	@BeforeEach
 	void setUp() {
 		scheduler = new ManualTaskScheduler();
-		service = new GameService(scheduler, new Random(1), new BingoProperties(INTERVAL, LAST_CHANCE), GameEventListener.NONE);
+		service = new GameService(scheduler, new Random(1), new BingoProperties(INTERVAL, LAST_CHANCE, 3), GameEventListener.NONE);
 	}
 
 	private GameId startedGameWith(String... names) {
@@ -252,13 +252,43 @@ class GameServiceTest {
 		assertThat(calledCount(b)).isEqualTo(bCalls + 1);
 	}
 
+	@Test
+	void disqualifyingEveryoneEndsTheGameAndStopsCalling() {
+		GameId id = service.createGame().id();
+		Player lance = service.join(id, "Lance");
+		service.start(id);
+		for (int i = 0; i < 3; i++) {
+			assertThat(service.claimBingo(id, lance.id())).isInstanceOf(ClaimResult.NoBingo.class);
+		}
+
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.FINISHED);
+		assertThat(service.snapshot(id).winner()).isEmpty();
+		assertThat(scheduler.activeTasks()).isEmpty();
+	}
+
+	@Test
+	void disqualifyingOnePlayerKeepsTheGameGoing() {
+		GameId id = service.createGame().id();
+		Player lance = service.join(id, "Lance");
+		service.join(id, "Bot");
+		service.start(id);
+		for (int i = 0; i < 3; i++) {
+			service.claimBingo(id, lance.id());
+		}
+
+		assertThat(service.player(id, lance.id()).disqualified()).isTrue();
+		assertThat(scheduler.activeTasks()).hasSize(1);
+	}
+
 	// --- Properties ---
 
 	@Test
 	void durationsMustBePositive() {
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ZERO, LAST_CHANCE));
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ofSeconds(-1), LAST_CHANCE));
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(INTERVAL, Duration.ZERO))
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ZERO, LAST_CHANCE, 3));
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ofSeconds(-1), LAST_CHANCE, 3));
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(INTERVAL, Duration.ZERO, 3))
 				.withMessageContaining("bingo.last-chance");
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(INTERVAL, LAST_CHANCE, 0))
+				.withMessageContaining("bingo.max-strikes");
 	}
 }

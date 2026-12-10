@@ -22,12 +22,15 @@ import static dev.lshaw.bingo.game.GameStatus.WAITING_FOR_PLAYERS;
  *   <li>A game needs at least one player to start.
  *   <li>The first valid claim wins and finishes the game. Later claims get
  *       {@link ClaimResult.GameNotInProgress}.
- *   <li>An invalid claim is announced to everyone ({@link GameEvent.ClaimRejected}), but the
- *       player stays in the game.
+ *   <li>An invalid claim during the game is a strike, announced to everyone
+ *       ({@link GameEvent.ClaimRejected}). A player who reaches the strike limit is disqualified
+ *       ({@link GameEvent.PlayerDisqualified}): they stay in the game but cannot claim or win. If
+ *       every player is disqualified, the game ends with no winner ({@link GameEvent.GameEnded}).
+ *       Claims before the start or after the end are not strikes.
  *   <li>After all 75 numbers are called, players get a last chance to claim
  *       ({@link #startLastChance}). If no one does, {@link #endLastChance()} gives the win to the
- *       player whose card had Bingo first, choosing at random among players who got it with the
- *       same number. (By then every card is fully marked, so everyone has Bingo.)
+ *       player still in the game whose card had Bingo first, choosing at random among players
+ *       who got it with the same number. (By then every card is fully marked, so everyone has Bingo.)
  * </ul>
  *
  * <p>The game has no clock. Something outside it, such as a scheduler, decides when to call
@@ -43,11 +46,15 @@ import static dev.lshaw.bingo.game.GameStatus.WAITING_FOR_PLAYERS;
  */
 public final class Game {
 
+	/** Wrong claims allowed before a player is disqualified, unless the game is given another limit. */
+	public static final int DEFAULT_MAX_STRIKES = 3;
+
 	private final GameId id;
 	private final RandomGenerator rng;
 	private final NumberCaller caller;
 	private final Map<PlayerId, Player> players = new LinkedHashMap<>();
 	private final GameEventListener listener;
+	private final int maxStrikes;
 
 	private GameStatus status = WAITING_FOR_PLAYERS;
 	private PlayerId winner;
@@ -69,9 +76,22 @@ public final class Game {
 	 * {@link GameEvent.GameCreated} from this constructor.
 	 */
 	public Game(GameId id, RandomGenerator rng, GameEventListener listener) {
+		this(id, rng, listener, DEFAULT_MAX_STRIKES);
+	}
+
+	/**
+	 * Creates a game waiting for players that reports its events to the listener.
+	 *
+	 * @param maxStrikes how many wrong claims disqualify a player; at least 1
+	 */
+	public Game(GameId id, RandomGenerator rng, GameEventListener listener, int maxStrikes) {
+		if (maxStrikes < 1) {
+			throw new IllegalArgumentException("maxStrikes must be at least 1, but was " + maxStrikes);
+		}
 		this.id = Objects.requireNonNull(id, "id");
 		this.rng = Objects.requireNonNull(rng, "rng");
 		this.listener = Objects.requireNonNull(listener, "listener");
+		this.maxStrikes = maxStrikes;
 		this.caller = new NumberCaller(rng);
 		synchronized (this) {
 			emit(new GameEvent.GameCreated(id, nextSequence()));
@@ -169,8 +189,8 @@ public final class Game {
 	}
 
 	/**
-	 * Ends a game no one claimed: the player whose card had Bingo first wins. Ties (players whose
-	 * first line completed with the same number) are broken at random.
+	 * Ends a game no one claimed: the player still in the game whose card had Bingo first wins.
+	 * Ties (players whose first line completed with the same number) are broken at random.
 	 *
 	 * <p>Does nothing if numbers are left or the game is not in progress, such as when a claim won
 	 * during the last chance.
@@ -185,10 +205,12 @@ public final class Game {
 		record Candidate(Player player, WinChecker.FirstBingo bingo) {
 		}
 		List<Candidate> candidates = players.values().stream()
+				.filter(p -> !p.disqualified())
 				.map(p -> new Candidate(p, WinChecker.firstBingo(p.card(), called)
 						// Every square has been called, so every card has Bingo.
 						.orElseThrow(() -> new IllegalStateException("No Bingo on a fully called card"))))
 				.toList();
+		// Not empty: the game ends as soon as the last player is disqualified.
 		int earliest = candidates.stream().mapToInt(c -> c.bingo().calledCount()).min().orElseThrow();
 		List<Candidate> first = candidates.stream()
 				.filter(c -> c.bingo().calledCount() == earliest)
@@ -205,7 +227,8 @@ public final class Game {
 
 	/**
 	 * A player claims Bingo. The claim is checked against the player's card and the numbers called
-	 * so far. A valid claim wins and finishes the game.
+	 * so far. A valid claim wins and finishes the game. A wrong one is a strike; see the class
+	 * description.
 	 *
 	 * @throws IllegalArgumentException if the player is not in this game
 	 */
@@ -218,17 +241,34 @@ public final class Game {
 		if (status != IN_PROGRESS) {
 			return new ClaimResult.GameNotInProgress(status);
 		}
+		if (player.disqualified()) {
+			return new ClaimResult.Disqualified();
+		}
 
 		List<WinningLine> lines = WinChecker.winningLines(player.card(), caller::isCalled);
 		if (lines.isEmpty()) {
-			emit(new GameEvent.ClaimRejected(id, nextSequence(), playerId, player.name()));
-			return new ClaimResult.NoBingo();
+			return strike(player);
 		}
 		winner = playerId;
 		winClaimed = true;
 		status = FINISHED;
 		emit(new GameEvent.GameWon(id, nextSequence(), playerId, player.name(), lines, true));
 		return new ClaimResult.Won(playerId, lines);
+	}
+
+	private ClaimResult.NoBingo strike(Player player) {
+		Player struck = player.withStrike(maxStrikes);
+		players.put(struck.id(), struck); // replaces the old copy, keeping join order
+		int strikesLeft = maxStrikes - struck.strikes();
+		emit(new GameEvent.ClaimRejected(id, nextSequence(), struck.id(), struck.name(), struck.strikes(), strikesLeft));
+		if (struck.disqualified()) {
+			emit(new GameEvent.PlayerDisqualified(id, nextSequence(), struck.id(), struck.name()));
+			if (players.values().stream().allMatch(Player::disqualified)) {
+				status = FINISHED;
+				emit(new GameEvent.GameEnded(id, nextSequence()));
+			}
+		}
+		return new ClaimResult.NoBingo(struck.strikes(), strikesLeft);
 	}
 
 	public synchronized GameStatus status() {

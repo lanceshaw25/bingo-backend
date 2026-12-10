@@ -6,6 +6,7 @@ import dev.lshaw.bingo.game.Game;
 import dev.lshaw.bingo.game.GameEventListener;
 import dev.lshaw.bingo.game.GameId;
 import dev.lshaw.bingo.game.GameSnapshot;
+import dev.lshaw.bingo.game.GameStatus;
 import dev.lshaw.bingo.game.Player;
 import dev.lshaw.bingo.game.PlayerId;
 import org.slf4j.Logger;
@@ -47,6 +48,7 @@ public class GameService {
 	private final RandomGenerator rng;
 	private final Duration callInterval;
 	private final Duration lastChance;
+	private final int maxStrikes;
 	private final GameEventListener events;
 
 	public GameService(TaskScheduler scheduler, RandomGenerator rng, BingoProperties properties,
@@ -55,12 +57,13 @@ public class GameService {
 		this.rng = rng;
 		this.callInterval = properties.callInterval();
 		this.lastChance = properties.lastChance();
+		this.maxStrikes = properties.maxStrikes();
 		this.events = events;
 	}
 
 	/** Creates a game that is waiting for players. */
 	public GameSnapshot createGame() {
-		Game game = new Game(GameId.random(), rng, events);
+		Game game = new Game(GameId.random(), rng, events, maxStrikes);
 		// GameCreated was sent from the constructor, just before this put. A client reacting to it
 		// could in theory ask for the game first and get a 404, but Kafka's round trip makes that
 		// very unlikely.
@@ -111,7 +114,8 @@ public class GameService {
 	}
 
 	/**
-	 * A player claims Bingo. A winning claim also stops the game's timers.
+	 * A player claims Bingo. If the claim finishes the game (a win, or the last player still in
+	 * being disqualified), this also stops the game's timers.
 	 *
 	 * @throws GameNotFoundException if there is no such game
 	 * @throws PlayerNotFoundException if the game has no such player
@@ -124,10 +128,16 @@ public class GameService {
 			throw new PlayerNotFoundException(gameId, playerId);
 		}
 		ClaimResult result = game.claimBingo(playerId);
-		if (result instanceof ClaimResult.Won won) {
+		switch (result) {
+			case ClaimResult.Won won -> log.info("Player {} won game {} with {}", playerId, gameId, won.lines());
+			case ClaimResult.NoBingo(int strikes, int strikesLeft) when strikesLeft == 0 ->
+					log.info("Player {} disqualified from game {} after {} wrong claims", playerId, gameId, strikes);
+			default -> {
+			}
+		}
+		if (game.status() == GameStatus.FINISHED) {
 			stopCalling(gameId);
 			cancelLastChance(gameId);
-			log.info("Player {} won game {} with {}", playerId, gameId, won.lines());
 		}
 		return result;
 	}

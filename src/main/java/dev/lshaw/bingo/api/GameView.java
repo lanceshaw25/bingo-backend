@@ -14,6 +14,7 @@ import java.util.UUID;
  * <p>Players are listed by name only. Player IDs and cards are left out on purpose: a player ID
  * is what lets someone fetch a card or claim Bingo, so it must only go to that player.
  *
+ * @param disqualified names of players disqualified for too many wrong claims, in join order
  * @param winner the winning player's name, or {@code null} if no one has won
  * @param winClaimed {@code true} if the winner claimed Bingo; {@code false} if no one claimed
  *     before the last chance ended and the win went to whoever had Bingo first; {@code null} if no
@@ -28,6 +29,7 @@ public record GameView(
 		GameStatus status,
 		List<String> players,
 		List<Integer> calledNumbers,
+		List<String> disqualified,
 		String winner,
 		Boolean winClaimed,
 		Instant lastChanceUntil,
@@ -43,6 +45,7 @@ public record GameView(
 				snapshot.status(),
 				snapshot.players().stream().map(Player::name).toList(),
 				snapshot.calledNumbers(),
+				snapshot.players().stream().filter(Player::disqualified).map(Player::name).toList(),
 				winner,
 				winner == null ? null : snapshot.winClaimed(),
 				snapshot.lastChanceUntil().orElse(null),

@@ -17,8 +17,18 @@ public sealed interface ClaimResult {
 		}
 	}
 
-	/** The player's card does not have a complete line. The game continues. */
-	record NoBingo() implements ClaimResult {
+	/**
+	 * The player's card does not have a complete line, and the player gets a strike. The game
+	 * continues; with no strikes left the player is disqualified.
+	 *
+	 * @param strikes the player's strikes, including this one
+	 * @param strikesLeft how many more wrong claims disqualify the player; 0 means this one did
+	 */
+	record NoBingo(int strikes, int strikesLeft) implements ClaimResult {
+	}
+
+	/** The player was disqualified earlier for too many wrong claims and cannot claim. */
+	record Disqualified() implements ClaimResult {
 	}
 
 	/**

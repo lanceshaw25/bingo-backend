@@ -35,7 +35,9 @@ import java.util.UUID;
 		@JsonSubTypes.Type(value = GameEventMessage.NumberCalled.class, name = "NumberCalled"),
 		@JsonSubTypes.Type(value = GameEventMessage.LastChance.class, name = "LastChance"),
 		@JsonSubTypes.Type(value = GameEventMessage.ClaimRejected.class, name = "ClaimRejected"),
+		@JsonSubTypes.Type(value = GameEventMessage.PlayerDisqualified.class, name = "PlayerDisqualified"),
 		@JsonSubTypes.Type(value = GameEventMessage.GameWon.class, name = "GameWon"),
+		@JsonSubTypes.Type(value = GameEventMessage.GameEnded.class, name = "GameEnded"),
 })
 public sealed interface GameEventMessage {
 
@@ -69,9 +71,22 @@ public sealed interface GameEventMessage {
 			implements GameEventMessage {
 	}
 
-	/** @param name the player who claimed without a complete line */
-	record ClaimRejected(UUID eventId, UUID gameId, long sequence, Instant occurredAt, String name)
+	/**
+	 * @param name the player who claimed without a complete line
+	 * @param strikes the player's strikes, including this one
+	 * @param strikesLeft wrong claims left before disqualification; 0 means this one disqualified them
+	 */
+	record ClaimRejected(UUID eventId, UUID gameId, long sequence, Instant occurredAt,
+			String name, int strikes, int strikesLeft) implements GameEventMessage {
+	}
+
+	/** @param name the player who used up their strikes */
+	record PlayerDisqualified(UUID eventId, UUID gameId, long sequence, Instant occurredAt, String name)
 			implements GameEventMessage {
+	}
+
+	/** The game finished with no winner: every player was disqualified. */
+	record GameEnded(UUID eventId, UUID gameId, long sequence, Instant occurredAt) implements GameEventMessage {
 	}
 
 	/**
@@ -93,7 +108,10 @@ public sealed interface GameEventMessage {
 			case GameEvent.NumberCalled e -> new NumberCalled(eventId, gameId, sequence, occurredAt,
 					e.number(), Column.forNumber(e.number()), e.calledCount());
 			case GameEvent.LastChance e -> new LastChance(eventId, gameId, sequence, occurredAt, e.until());
-			case GameEvent.ClaimRejected e -> new ClaimRejected(eventId, gameId, sequence, occurredAt, e.name());
+			case GameEvent.ClaimRejected e -> new ClaimRejected(eventId, gameId, sequence, occurredAt,
+					e.name(), e.strikes(), e.strikesLeft());
+			case GameEvent.PlayerDisqualified e -> new PlayerDisqualified(eventId, gameId, sequence, occurredAt, e.name());
+			case GameEvent.GameEnded _ -> new GameEnded(eventId, gameId, sequence, occurredAt);
 			case GameEvent.GameWon e -> new GameWon(eventId, gameId, sequence, occurredAt,
 					e.winnerName(), e.lines(), e.claimed());
 		};
