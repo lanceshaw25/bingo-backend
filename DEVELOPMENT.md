@@ -305,6 +305,11 @@ strategies until the core game works.
     groups after a week. The in-memory broker only knows its own
     instance's clients, which is fine because every instance relays
     every event.
+-   **Browser origins.** The React app is served from a different
+    origin than the backend (another port in development), so the REST
+    API needs CORS and the WebSocket endpoint needs an origin check. One
+    setting, `bingo.web.allowed-origins`, drives both, so the two cannot
+    drift apart. No cookies are used, so CORS does not allow credentials.
 
 ## Open design questions
 

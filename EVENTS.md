@@ -27,7 +27,8 @@ Clients can only receive. A client that `SEND`s to `/topic/...` gets an
 events. Actions such as joining and claiming use the REST API.
 
 Browsers may only connect from an allowed origin
-(`bingo.websocket.allowed-origins`, by default `http://localhost:*`).
+(`bingo.web.allowed-origins`, by default `http://localhost:*`; the
+same list the REST API allows, see [API.md](API.md#browsers-and-cors)).
 
 A STOMP frame on the wire looks like this (`^@` is the NUL byte that
 ends every frame):

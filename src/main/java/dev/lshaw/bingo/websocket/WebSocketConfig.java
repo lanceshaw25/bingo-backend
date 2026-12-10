@@ -1,6 +1,6 @@
 package dev.lshaw.bingo.websocket;
 
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import dev.lshaw.bingo.web.WebProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
@@ -27,7 +27,6 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  */
 @Configuration
 @EnableWebSocketMessageBroker
-@EnableConfigurationProperties(WebSocketProperties.class)
 class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
 	/** The URL path clients open a WebSocket to. */
@@ -36,15 +35,20 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	/** Destinations starting with this are handled by the broker: clients subscribe to them. */
 	static final String TOPIC_PREFIX = "/topic";
 
-	private final WebSocketProperties properties;
+	private final WebProperties properties;
 
-	WebSocketConfig(WebSocketProperties properties) {
+	WebSocketConfig(WebProperties properties) {
 		this.properties = properties;
 	}
 
 	/**
 	 * The HTTP endpoint that accepts WebSocket handshakes. After the upgrade, everything on the
 	 * connection is STOMP frames.
+	 *
+	 * <p>A browser sends an {@code Origin} header with the handshake, naming the site whose page is
+	 * connecting. Origins not in {@code bingo.web.allowed-origins} get a 403, so other websites
+	 * cannot connect on a visitor's behalf. (This is the WebSocket counterpart of CORS for the
+	 * REST API; see {@code CorsConfig}.)
 	 *
 	 * <p>No SockJS fallback: that emulates WebSockets over plain HTTP for very old browsers and
 	 * proxies, which we do not need.

@@ -31,6 +31,14 @@ spring:
 bingo:
   # How long to wait between called numbers.
   call-interval: 5s
+  web:
+    # Origins (scheme, host, port) of web pages allowed to use the server from a browser: the
+    # REST API's CORS rules and the WebSocket handshake both use this list. Patterns are
+    # allowed; http://localhost:* lets the Vite dev server in on any port. Add the deployed
+    # site's origin here, or set BINGO_WEB_ALLOWEDORIGINS (comma-separated). Clients that are
+    # not browsers, such as lanceBot, are not affected.
+    allowed-origins:
+      - http://localhost:*
 
 logging:
   level:

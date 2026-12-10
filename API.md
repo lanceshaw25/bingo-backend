@@ -22,6 +22,23 @@ like a password:
 
 This is a stand-in for real authentication, which is not built yet.
 
+## Browsers and CORS
+
+A web page may only call the API from an allowed origin (the scheme,
+host, and port the page was loaded from). The list is
+`bingo.web.allowed-origins`, by default `http://localhost:*`, so the
+Vite dev server can call the backend on another port. The same list
+controls WebSocket connections.
+
+For an allowed origin, the server adds CORS headers so the browser lets
+the page read the response, including the `Location` header from create
+and join. For `POST`s with a JSON body, the browser first checks with
+an `OPTIONS` "preflight" request; the server answers it without running
+the endpoint. Pages from other origins are refused by the browser.
+
+Clients that are not browsers, such as lanceBot and curl, are not
+affected.
+
 ## Endpoints
 
 | Method | Path | Purpose |
