@@ -6,7 +6,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
@@ -21,11 +20,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code Origin} header (and, for a preflight, {@code Access-Control-Request-*}) itself.
  */
 // Default settings (bingo.web.allowed-origins = http://localhost:*). Keeping the same annotations
-// as OpenApiDocsTest lets Spring reuse that test's application context and embedded broker; a
-// property override here would start another of each.
+// as OpenApiDocsTest lets Spring reuse that test's application context; a property override here
+// would start another.
 @SpringBootTest
-// The app creates its Kafka topic at startup; without a broker it would wait for a timeout.
-@EmbeddedKafka
 @AutoConfigureMockMvc
 class CorsTest {
 

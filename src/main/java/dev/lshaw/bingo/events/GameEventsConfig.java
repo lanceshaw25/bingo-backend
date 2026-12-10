@@ -11,6 +11,8 @@ public class GameEventsConfig {
 
 	public static final String TOPIC = "bingo.game-events";
 
+	public static final int PARTITIONS = 3;
+
 	/**
 	 * Spring's KafkaAdmin creates this topic at startup if it does not exist. Three partitions let
 	 * different games' events be spread out and consumed in parallel; each game stays on one
@@ -18,6 +20,6 @@ public class GameEventsConfig {
 	 */
 	@Bean
 	NewTopic gameEventsTopic() {
-		return TopicBuilder.name(TOPIC).partitions(3).replicas(1).build();
+		return TopicBuilder.name(TOPIC).partitions(PARTITIONS).replicas(1).build();
 	}
 }

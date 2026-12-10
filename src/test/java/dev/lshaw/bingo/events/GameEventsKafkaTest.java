@@ -14,10 +14,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.kafka.test.EmbeddedKafkaBroker;
-import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -35,7 +35,11 @@ import static org.assertj.core.api.Assertions.fail;
  * way any other consumer would.
  */
 @SpringBootTest(properties = {"bingo.call-interval=20ms", "bingo.last-chance=200ms"})
-@EmbeddedKafka
+// Close this class's context when it is done, while the shared Kafka broker is still up. Its
+// games keep calling numbers after the tests; if the context stayed cached until JVM exit, it
+// would still be publishing after the broker stopped, and the producer would wait 30 seconds to
+// close. (This class's own properties give it its own context anyway, so nothing is lost.)
+@DirtiesContext
 class GameEventsKafkaTest {
 
 	private static final Duration TIMEOUT = Duration.ofSeconds(15);
@@ -43,8 +47,9 @@ class GameEventsKafkaTest {
 	@Autowired
 	private GameService games;
 
-	@Autowired
-	private EmbeddedKafkaBroker broker;
+	/** The shared test broker (see junit-platform.properties). */
+	@Value("${spring.kafka.bootstrap-servers}")
+	private String bootstrapServers;
 
 	private Consumer<String, String> consumer;
 	/** Every record this test has read, from any game. */
@@ -52,7 +57,7 @@ class GameEventsKafkaTest {
 
 	@BeforeEach
 	void subscribe() {
-		Map<String, Object> props = KafkaTestUtils.consumerProps(broker, "test-" + UUID.randomUUID(), false);
+		Map<String, Object> props = KafkaTestUtils.consumerProps(bootstrapServers, "test-" + UUID.randomUUID(), false);
 		props.put("auto.offset.reset", "earliest");
 		consumer = new KafkaConsumer<>(props, new StringDeserializer(), new StringDeserializer());
 		consumer.subscribe(List.of(GameEventsConfig.TOPIC));

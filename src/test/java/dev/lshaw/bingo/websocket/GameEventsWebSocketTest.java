@@ -1,6 +1,7 @@
 package dev.lshaw.bingo.websocket;
 
 import com.jayway.jsonpath.JsonPath;
+import dev.lshaw.bingo.events.GameEventsConfig;
 import dev.lshaw.bingo.game.GameId;
 import dev.lshaw.bingo.game.Player;
 import dev.lshaw.bingo.service.GameService;
@@ -11,10 +12,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
-import org.springframework.kafka.test.EmbeddedKafkaBroker;
-import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.ContainerTestUtils;
 import org.springframework.messaging.converter.SimpleMessageConverter;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -37,7 +37,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * real WebSocket, the way a browser or lanceBot would get them.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "bingo.call-interval=50ms")
-@EmbeddedKafka(partitions = 3)
+// Close this class's context when it is done, while the shared Kafka broker is still up. Its
+// games keep calling numbers after the tests; if the context stayed cached until JVM exit, it
+// would still be publishing after the broker stopped, and the producer would wait 30 seconds to
+// close. (This class's own properties give it its own context anyway, so nothing is lost.)
+@DirtiesContext
 class GameEventsWebSocketTest {
 
 	@LocalServerPort
@@ -48,9 +52,6 @@ class GameEventsWebSocketTest {
 
 	@Autowired
 	private KafkaListenerEndpointRegistry listeners;
-
-	@Autowired
-	private EmbeddedKafkaBroker broker;
 
 	@Autowired
 	private SimpMessagingTemplate messaging;
@@ -64,7 +65,7 @@ class GameEventsWebSocketTest {
 		// The relay only gets events published after Kafka assigns it partitions (it starts at the
 		// latest offset). Wait for that so no event is published too early.
 		ContainerTestUtils.waitForAssignment(listeners.getListenerContainer(GameEventRelay.LISTENER_ID),
-				broker.getPartitionsPerTopic());
+				GameEventsConfig.PARTITIONS);
 
 		// The Java STOMP client: a WebSocket client underneath, STOMP frames on top. The client
 		// picks a message converter by each frame's content-type; events are application/json.
