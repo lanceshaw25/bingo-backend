@@ -96,9 +96,21 @@ Players are identified by name.
 | `PlayerJoined` | A player joins | `name` |
 | `GameStarted` | The game starts | `players`: names, in join order |
 | `NumberCalled` | A number is called | `number`, `column` (`B`-`O`), `calledCount` (including this one) |
-| `GameWon` | A claim wins; the game is finished | `winner` (name), `lines` (as in the claim response) |
+| `ClaimRejected` | A player claims Bingo without a complete line | `name` |
+| `LastChance` | All 75 numbers are called and no one has won | `until`: when claims close (ISO-8601, UTC) |
+| `GameWon` | Someone wins; the game is finished | `winner` (name), `lines`, `claimed` |
 
-Claims that do not win, and the end of the numbers, publish nothing yet.
+`ClaimRejected` lets every player see a wrong claim, to discourage
+pressing the button just in case. Claims before the game starts or
+after it ends are not announced.
+
+`LastChance` comes right after the 75th `NumberCalled`. If no one claims
+by `until`, the server ends the game with a `GameWon` that has
+`claimed: false`: the win goes to the player whose card completed a line
+first, and `lines` are the lines that completed then. A `GameWon` from a
+claim has `claimed: true`, and `lines` are every complete line on the
+winner's card, as in the claim response. See
+[API.md](API.md#when-the-numbers-run-out).
 
 `GameCreated` is on the Kafka topic, but a WebSocket client will not
 normally see it: it can only subscribe once it knows the game's ID, by

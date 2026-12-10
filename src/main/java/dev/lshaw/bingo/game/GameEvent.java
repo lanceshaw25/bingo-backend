@@ -1,5 +1,6 @@
 package dev.lshaw.bingo.game;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -49,8 +50,34 @@ public sealed interface GameEvent {
 		}
 	}
 
-	record GameWon(GameId gameId, long sequence, PlayerId winnerId, String winnerName, List<WinningLine> lines)
-			implements GameEvent {
+	/**
+	 * All 75 numbers have been called and no one has won. Players can still claim until
+	 * {@code until}; then the win goes to whoever had Bingo first.
+	 */
+	record LastChance(GameId gameId, long sequence, Instant until) implements GameEvent {
+		public LastChance {
+			Objects.requireNonNull(gameId, "gameId");
+			Objects.requireNonNull(until, "until");
+		}
+	}
+
+	/** A player claimed Bingo without a complete line. Announced to discourage guessing. */
+	record ClaimRejected(GameId gameId, long sequence, PlayerId playerId, String name) implements GameEvent {
+		public ClaimRejected {
+			Objects.requireNonNull(gameId, "gameId");
+			Objects.requireNonNull(playerId, "playerId");
+			Objects.requireNonNull(name, "name");
+		}
+	}
+
+	/**
+	 * @param lines the winning lines: those complete when the winner claimed, or, for a win
+	 *     awarded at the end of the last chance, those that completed first
+	 * @param claimed true if the winner claimed Bingo; false if no one claimed in time and the
+	 *     win was awarded to the player who had Bingo first
+	 */
+	record GameWon(GameId gameId, long sequence, PlayerId winnerId, String winnerName, List<WinningLine> lines,
+			boolean claimed) implements GameEvent {
 		public GameWon {
 			Objects.requireNonNull(gameId, "gameId");
 			Objects.requireNonNull(winnerId, "winnerId");

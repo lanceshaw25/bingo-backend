@@ -31,6 +31,9 @@ spring:
 bingo:
   # How long to wait between called numbers.
   call-interval: 5s
+  # After the last number, how long players can still claim. If no one does, the player whose
+  # card had Bingo first wins.
+  last-chance: 60s
   web:
     # Origins (scheme, host, port) of web pages allowed to use the server from a browser: the
     # REST API's CORS rules and the WebSocket handshake both use this list. Patterns are

@@ -2,7 +2,9 @@ package dev.lshaw.bingo.game;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -30,6 +32,13 @@ class GameTest {
 		while (!WinChecker.hasBingo(player.card(), game.snapshot().calledNumbers()::contains)) {
 			game.callNextNumber();
 		}
+	}
+
+	private static final Instant UNTIL = Instant.parse("2026-01-01T00:00:30Z");
+
+	/** How many numbers had been called when the player's card first had Bingo. */
+	private static int firstBingoAt(Game game, Player player) {
+		return WinChecker.firstBingo(player.card(), game.snapshot().calledNumbers()).orElseThrow().calledCount();
 	}
 
 	private static void callAll(Game game) {
@@ -210,6 +219,7 @@ class GameTest {
 		assertThat(game.status()).isEqualTo(FINISHED);
 		assertThat(game.winner()).contains(lance.id());
 		assertThat(game.snapshot().winner()).contains(lance.id());
+		assertThat(game.snapshot().winClaimed()).isTrue();
 	}
 
 	@Test
@@ -326,5 +336,93 @@ class GameTest {
 
 		assertThat(pa.card()).isEqualTo(pb.card());
 		assertThat(a.snapshot().calledNumbers()).isEqualTo(b.snapshot().calledNumbers());
+	}
+
+	// --- Last chance, after every number is called ---
+
+	@Test
+	void lastChanceNeedsEveryNumberCalled() {
+		Game game = newGame();
+		game.join("Lance");
+		game.start();
+		game.callNextNumber();
+
+		assertThat(game.startLastChance(UNTIL)).isFalse();
+		assertThat(game.endLastChance()).isEmpty();
+		assertThat(game.status()).isEqualTo(IN_PROGRESS);
+		assertThat(game.snapshot().lastChanceUntil()).isEmpty();
+	}
+
+	@Test
+	void lastChanceStartsOnceAndShowsInTheSnapshot() {
+		Game game = newGame();
+		game.join("Lance");
+		game.start();
+		callAll(game);
+
+		assertThat(game.startLastChance(UNTIL)).isTrue();
+		assertThat(game.startLastChance(UNTIL.plusSeconds(5))).isFalse();
+		assertThat(game.snapshot().lastChanceUntil()).contains(UNTIL);
+		assertThat(game.status()).as("still open for claims").isEqualTo(IN_PROGRESS);
+	}
+
+	@Test
+	void claimDuringTheLastChanceWinsAsUsual() {
+		Game game = newGame();
+		Player lance = game.join("Lance");
+		game.start();
+		callAll(game);
+		game.startLastChance(UNTIL);
+
+		assertThat(game.claimBingo(lance.id())).isInstanceOf(ClaimResult.Won.class);
+		assertThat(game.endLastChance()).as("nothing left to decide").isEmpty();
+		assertThat(game.snapshot().winClaimed()).isTrue();
+	}
+
+	@Test
+	void unclaimedGameGoesToThePlayerWithTheEarliestBingo() {
+		Game game = new Game(GameId.random(), new Random(3));
+		List<Player> players = List.of(game.join("Ann"), game.join("Bob"), game.join("Cy"), game.join("Dee"));
+		game.start();
+		callAll(game);
+		game.startLastChance(UNTIL);
+
+		Player earliest = players.stream().min(Comparator.comparingInt(p -> firstBingoAt(game, p))).orElseThrow();
+		assertThat(players).as("this seed has no tie").filteredOn(p -> firstBingoAt(game, p) == firstBingoAt(game, earliest))
+				.hasSize(1);
+
+		assertThat(game.endLastChance()).contains(earliest);
+		assertThat(game.status()).isEqualTo(FINISHED);
+		assertThat(game.winner()).contains(earliest.id());
+		assertThat(game.snapshot().winClaimed()).isFalse();
+		assertThat(game.endLastChance()).as("only once").isEmpty();
+	}
+
+	@Test
+	void tiesForTheEarliestBingoAreBrokenAtRandom() {
+		// With many players, several often complete a line with the same number. Look across
+		// seeds: the winner must always be one of the tied players, and not always the same one
+		// by join order.
+		List<Integer> tiedWinnerPositions = new ArrayList<>();
+		for (int seed = 0; seed < 200 && tiedWinnerPositions.size() < 20; seed++) {
+			Game game = new Game(GameId.random(), new Random(seed));
+			List<Player> players = new ArrayList<>();
+			for (int i = 0; i < 30; i++) {
+				players.add(game.join("P" + i));
+			}
+			game.start();
+			callAll(game);
+
+			int earliest = players.stream().mapToInt(p -> firstBingoAt(game, p)).min().orElseThrow();
+			List<Player> tied = players.stream().filter(p -> firstBingoAt(game, p) == earliest).toList();
+			Player winner = game.endLastChance().orElseThrow();
+
+			assertThat(tied).as("seed %d", seed).contains(winner);
+			if (tied.size() > 1) {
+				tiedWinnerPositions.add(tied.indexOf(winner));
+			}
+		}
+		assertThat(tiedWinnerPositions).as("tied games found").hasSize(20);
+		assertThat(tiedWinnerPositions).as("not always the first tied player").anyMatch(i -> i > 0);
 	}
 }

@@ -1,5 +1,6 @@
 package dev.lshaw.bingo.game;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +22,16 @@ import static dev.lshaw.bingo.game.GameStatus.WAITING_FOR_PLAYERS;
  *   <li>A game needs at least one player to start.
  *   <li>The first valid claim wins and finishes the game. Later claims get
  *       {@link ClaimResult.GameNotInProgress}.
- *   <li>An invalid claim has no penalty; the player stays in the game.
- *   <li>After all 75 numbers are called, the game stays in progress so players can still claim.
+ *   <li>An invalid claim is announced to everyone ({@link GameEvent.ClaimRejected}), but the
+ *       player stays in the game.
+ *   <li>After all 75 numbers are called, players get a last chance to claim
+ *       ({@link #startLastChance}). If no one does, {@link #endLastChance()} gives the win to the
+ *       player whose card had Bingo first, choosing at random among players who got it with the
+ *       same number. (By then every card is fully marked, so everyone has Bingo.)
  * </ul>
  *
- * <p>The game does not decide when to call numbers. Something outside it, such as a scheduler,
- * calls {@link #callNextNumber()}.
+ * <p>The game has no clock. Something outside it, such as a scheduler, decides when to call
+ * {@link #callNextNumber()} and when the last chance starts and ends.
  *
  * <p>Each state change creates a {@link GameEvent} and hands it to the game's
  * {@link GameEventListener} before the method returns. Events are numbered 1, 2, 3, ... per game;
@@ -46,6 +51,8 @@ public final class Game {
 
 	private GameStatus status = WAITING_FOR_PLAYERS;
 	private PlayerId winner;
+	private boolean winClaimed;
+	private Instant lastChanceUntil;
 	/** The sequence number of the last event, or 0 before the first. */
 	private long sequence;
 
@@ -144,6 +151,59 @@ public final class Game {
 	}
 
 	/**
+	 * Announces the last chance to claim, once all numbers have been called and no one has won.
+	 * Does nothing if numbers are left, the game is not in progress, or it was already announced.
+	 *
+	 * @param until when the last chance ends, for clients to show; the caller is responsible for
+	 *     calling {@link #endLastChance()} then
+	 * @return whether the last chance started
+	 */
+	public synchronized boolean startLastChance(Instant until) {
+		Objects.requireNonNull(until, "until");
+		if (status != IN_PROGRESS || caller.hasNext() || lastChanceUntil != null) {
+			return false;
+		}
+		lastChanceUntil = until;
+		emit(new GameEvent.LastChance(id, nextSequence(), until));
+		return true;
+	}
+
+	/**
+	 * Ends a game no one claimed: the player whose card had Bingo first wins. Ties (players whose
+	 * first line completed with the same number) are broken at random.
+	 *
+	 * <p>Does nothing if numbers are left or the game is not in progress, such as when a claim won
+	 * during the last chance.
+	 *
+	 * @return the winner, if this ended the game
+	 */
+	public synchronized Optional<Player> endLastChance() {
+		if (status != IN_PROGRESS || caller.hasNext()) {
+			return Optional.empty();
+		}
+		List<Integer> called = caller.calledNumbers();
+		record Candidate(Player player, WinChecker.FirstBingo bingo) {
+		}
+		List<Candidate> candidates = players.values().stream()
+				.map(p -> new Candidate(p, WinChecker.firstBingo(p.card(), called)
+						// Every square has been called, so every card has Bingo.
+						.orElseThrow(() -> new IllegalStateException("No Bingo on a fully called card"))))
+				.toList();
+		int earliest = candidates.stream().mapToInt(c -> c.bingo().calledCount()).min().orElseThrow();
+		List<Candidate> first = candidates.stream()
+				.filter(c -> c.bingo().calledCount() == earliest)
+				.toList();
+		Candidate chosen = first.get(rng.nextInt(first.size()));
+
+		Player player = chosen.player();
+		winner = player.id();
+		winClaimed = false;
+		status = FINISHED;
+		emit(new GameEvent.GameWon(id, nextSequence(), player.id(), player.name(), chosen.bingo().lines(), false));
+		return Optional.of(player);
+	}
+
+	/**
 	 * A player claims Bingo. The claim is checked against the player's card and the numbers called
 	 * so far. A valid claim wins and finishes the game.
 	 *
@@ -161,11 +221,13 @@ public final class Game {
 
 		List<WinningLine> lines = WinChecker.winningLines(player.card(), caller::isCalled);
 		if (lines.isEmpty()) {
+			emit(new GameEvent.ClaimRejected(id, nextSequence(), playerId, player.name()));
 			return new ClaimResult.NoBingo();
 		}
 		winner = playerId;
+		winClaimed = true;
 		status = FINISHED;
-		emit(new GameEvent.GameWon(id, nextSequence(), playerId, player.name(), lines));
+		emit(new GameEvent.GameWon(id, nextSequence(), playerId, player.name(), lines, true));
 		return new ClaimResult.Won(playerId, lines);
 	}
 
@@ -184,7 +246,7 @@ public final class Game {
 	/** A consistent copy of the game's state. Later changes to the game do not affect it. */
 	public synchronized GameSnapshot snapshot() {
 		return new GameSnapshot(id, status, List.copyOf(players.values()), caller.calledNumbers(),
-				Optional.ofNullable(winner), sequence);
+				Optional.ofNullable(winner), winClaimed, Optional.ofNullable(lastChanceUntil), sequence);
 	}
 
 	private int callAndEmit() {

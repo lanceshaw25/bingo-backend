@@ -305,6 +305,17 @@ strategies until the core game works.
     groups after a week. The in-memory broker only knows its own
     instance's clients, which is fine because every instance relays
     every event.
+-   **When the numbers run out.** After the 75th number, a
+    `LastChance` event opens a final window to claim
+    (`bingo.last-chance`). Every card is fully marked by then, so
+    everyone has Bingo. If no one claims, the server gives the win to
+    whoever's card completed a line first, a fair reward for the player
+    who missed their Bingo. Ties are broken at random. `GameWon` says
+    whether the win was claimed. `Game` stays free of clocks: the
+    service schedules when the last chance ends.
+-   **Wrong claims are public.** A claim without Bingo has no penalty,
+    but a `ClaimRejected` event tells every player, so pressing Bingo
+    just in case costs some embarrassment.
 -   **Browser origins.** The React app is served from a different
     origin than the backend (another port in development), so the REST
     API needs CORS and the WebSocket endpoint needs an origin check. One
@@ -313,9 +324,6 @@ strategies until the core game works.
 
 ## Open design questions
 
--   **When the numbers run out.** After all 75 numbers are called with
-    no winning claim, the game stays `IN_PROGRESS` forever. Decide
-    whether it should end, and whether that needs its own event.
 -   **Games live in one instance's memory.** Events reach every
     instance, but REST calls for a game only work on the instance that
     holds it. Running more than one instance for real needs shared game

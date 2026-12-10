@@ -3,6 +3,7 @@ package dev.lshaw.bingo.game;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -54,7 +55,7 @@ class GameEventsTest {
 		assertThat(events.subList(0, 4)).extracting(e -> e.getClass().getSimpleName())
 				.containsExactly("GameCreated", "PlayerJoined", "PlayerJoined", "GameStarted");
 		assertThat(events.subList(4, 4 + numbersCalled)).allMatch(e -> e instanceof GameEvent.NumberCalled);
-		assertThat(lastEvent()).isEqualTo(new GameEvent.GameWon(game.id(), events.size(), lance.id(), "Lance", won.lines()));
+		assertThat(lastEvent()).isEqualTo(new GameEvent.GameWon(game.id(), events.size(), lance.id(), "Lance", won.lines(), true));
 		assertThat(game.snapshot().sequence()).isEqualTo(events.size());
 	}
 
@@ -101,11 +102,42 @@ class GameEventsTest {
 		assertThatIllegalArgumentException().isThrownBy(() -> game.join("LANCE"));
 		assertThatIllegalArgumentException().isThrownBy(() -> game.join(" "));
 		assertThat(game.claimBingo(lance.id())).isInstanceOf(ClaimResult.GameNotInProgress.class);
-		game.start();
-		assertThat(game.claimBingo(lance.id())).isInstanceOf(ClaimResult.NoBingo.class);
+		assertThat(game.startLastChance(Instant.EPOCH)).isFalse();
+		assertThat(game.endLastChance()).isEmpty();
 
 		assertThat(events).extracting(e -> e.getClass().getSimpleName())
-				.containsExactly("GameCreated", "PlayerJoined", "GameStarted");
+				.containsExactly("GameCreated", "PlayerJoined");
+	}
+
+	@Test
+	void claimWithoutBingoIsAnnounced() {
+		Player lance = game.join("Lance");
+		game.start();
+		game.callNextNumber();
+
+		assertThat(game.claimBingo(lance.id())).isInstanceOf(ClaimResult.NoBingo.class);
+		assertThat(lastEvent()).isEqualTo(new GameEvent.ClaimRejected(game.id(), 5, lance.id(), "Lance"));
+		assertThat(game.snapshot().sequence()).isEqualTo(5);
+	}
+
+	@Test
+	void lastChanceThenAnAwardedWin() {
+		Player lance = game.join("Lance");
+		game.start();
+		while (game.hasNumbersLeft()) {
+			game.callNextNumber();
+		}
+		Instant until = Instant.parse("2026-01-01T00:00:30Z");
+		game.startLastChance(until);
+		long lastChanceSequence = lastEvent().sequence();
+		game.endLastChance();
+
+		var first = WinChecker.firstBingo(lance.card(), game.snapshot().calledNumbers()).orElseThrow();
+		assertThat(events.subList(events.size() - 2, events.size())).containsExactly(
+				new GameEvent.LastChance(game.id(), lastChanceSequence, until),
+				new GameEvent.GameWon(game.id(), lastChanceSequence + 1, lance.id(), "Lance", first.lines(), false));
+		assertThat(events).extracting(GameEvent::sequence)
+				.containsExactlyElementsOf(LongStream.rangeClosed(1, events.size()).boxed().toList());
 	}
 
 	@Test

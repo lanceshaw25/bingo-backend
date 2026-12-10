@@ -114,6 +114,59 @@ class WinCheckerTest {
 				.anySatisfy(sq -> assertThat(card.numberAt(sq.row(), sq.col())).isEqualTo(last)));
 	}
 
+	// --- First Bingo, from the order numbers were called ---
+
+	@Test
+	void firstBingoIsEmptyWithoutACompleteLine() {
+		assertThat(WinChecker.firstBingo(CARD, List.of())).isEmpty();
+		assertThat(WinChecker.firstBingo(CARD, List.of(1, 2, 3, 4, 16, 31))).isEmpty();
+	}
+
+	@Test
+	void firstBingoCountsEveryCallIncludingNumbersNotOnTheCard() {
+		// 70 is not on the card but was still called; column B completes with the 6th call.
+		assertThat(WinChecker.firstBingo(CARD, List.of(70, 1, 2, 3, 4, 5, 16)))
+				.contains(new WinChecker.FirstBingo(6, List.of(WinningLine.COLUMN_B)));
+	}
+
+	@Test
+	void firstBingoIsTheEarliestLineNotTheLatest() {
+		// Column B completes at call 5, row 2 at call 9.
+		assertThat(WinChecker.firstBingo(CARD, List.of(1, 2, 3, 4, 5, 17, 32, 47, 62)))
+				.contains(new WinChecker.FirstBingo(5, List.of(WinningLine.COLUMN_B)));
+	}
+
+	@Test
+	void firstBingoListsEveryLineThatOneNumberCompleted() {
+		// 1 completes row 1 and column B together.
+		assertThat(WinChecker.firstBingo(CARD, List.of(2, 3, 4, 5, 16, 31, 46, 61, 1)))
+				.contains(new WinChecker.FirstBingo(9, List.of(WinningLine.ROW_1, WinningLine.COLUMN_B)));
+	}
+
+	@Test
+	void firstBingoCountsTheFreeSquare() {
+		assertThat(WinChecker.firstBingo(CARD, List.of(3, 18, 48, 63)))
+				.contains(new WinChecker.FirstBingo(4, List.of(WinningLine.ROW_3)));
+	}
+
+	@Test
+	void firstBingoAgreesWithCheckingAfterEveryCall() {
+		for (int seed = 0; seed < 50; seed++) {
+			BingoCard card = BingoCard.random(new Random(seed));
+			NumberCaller caller = new NumberCaller(new Random(seed + 1000));
+			while (!WinChecker.hasBingo(card, caller::isCalled)) {
+				caller.callNext();
+			}
+			var expected = new WinChecker.FirstBingo(caller.calledCount(),
+					WinChecker.winningLines(card, caller::isCalled));
+			while (caller.hasNext()) {
+				caller.callNext();
+			}
+
+			assertThat(WinChecker.firstBingo(card, caller.calledNumbers())).as("seed %d", seed).contains(expected);
+		}
+	}
+
 	@Test
 	void rejectsNullArguments() {
 		assertThatThrownBy(() -> WinChecker.hasBingo(null, n -> true)).isInstanceOf(NullPointerException.class);

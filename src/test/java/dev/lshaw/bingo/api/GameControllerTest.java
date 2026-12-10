@@ -50,7 +50,7 @@ class GameControllerTest {
 
 		@Bean
 		GameService gameService(ManualTaskScheduler scheduler) {
-			return new GameService(scheduler, new Random(1), new BingoProperties(Duration.ofSeconds(5)),
+			return new GameService(scheduler, new Random(1), new BingoProperties(Duration.ofSeconds(5), Duration.ofSeconds(30)),
 					GameEventListener.NONE);
 		}
 	}
@@ -88,7 +88,9 @@ class GameControllerTest {
 				.andExpect(jsonPath("$.status").value("WAITING_FOR_PLAYERS"))
 				.andExpect(jsonPath("$.players").isEmpty())
 				.andExpect(jsonPath("$.calledNumbers").isEmpty())
-				.andExpect(jsonPath("$.winner").isEmpty());
+				.andExpect(jsonPath("$.winner").isEmpty())
+				.andExpect(jsonPath("$.winClaimed").isEmpty())
+				.andExpect(jsonPath("$.lastChanceUntil").isEmpty());
 	}
 
 	@Test
@@ -296,7 +298,26 @@ class GameControllerTest {
 
 		mvc.perform(get("/api/games/{id}", gameId))
 				.andExpect(jsonPath("$.status").value("FINISHED"))
-				.andExpect(jsonPath("$.winner").value("Lance"));
+				.andExpect(jsonPath("$.winner").value("Lance"))
+				.andExpect(jsonPath("$.winClaimed").value(true));
+	}
+
+	@Test
+	void gameViewShowsTheLastChanceAndAnAwardedWin() throws Exception {
+		String gameId = createGame();
+		join(gameId, "Lance");
+		mvc.perform(post("/api/games/{id}/start", gameId));
+		scheduler.tick(75);
+
+		mvc.perform(get("/api/games/{id}", gameId))
+				.andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+				.andExpect(jsonPath("$.lastChanceUntil").value("2026-01-01T00:00:30Z"));
+
+		scheduler.tick();
+		mvc.perform(get("/api/games/{id}", gameId))
+				.andExpect(jsonPath("$.status").value("FINISHED"))
+				.andExpect(jsonPath("$.winner").value("Lance"))
+				.andExpect(jsonPath("$.winClaimed").value(false));
 	}
 
 	@Test

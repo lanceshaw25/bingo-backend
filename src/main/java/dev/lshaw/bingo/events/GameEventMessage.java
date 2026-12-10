@@ -33,6 +33,8 @@ import java.util.UUID;
 		@JsonSubTypes.Type(value = GameEventMessage.PlayerJoined.class, name = "PlayerJoined"),
 		@JsonSubTypes.Type(value = GameEventMessage.GameStarted.class, name = "GameStarted"),
 		@JsonSubTypes.Type(value = GameEventMessage.NumberCalled.class, name = "NumberCalled"),
+		@JsonSubTypes.Type(value = GameEventMessage.LastChance.class, name = "LastChance"),
+		@JsonSubTypes.Type(value = GameEventMessage.ClaimRejected.class, name = "ClaimRejected"),
 		@JsonSubTypes.Type(value = GameEventMessage.GameWon.class, name = "GameWon"),
 })
 public sealed interface GameEventMessage {
@@ -62,9 +64,22 @@ public sealed interface GameEventMessage {
 			int number, Column column, int calledCount) implements GameEventMessage {
 	}
 
-	/** @param winner the winner's name */
+	/** @param until when the last chance to claim ends */
+	record LastChance(UUID eventId, UUID gameId, long sequence, Instant occurredAt, Instant until)
+			implements GameEventMessage {
+	}
+
+	/** @param name the player who claimed without a complete line */
+	record ClaimRejected(UUID eventId, UUID gameId, long sequence, Instant occurredAt, String name)
+			implements GameEventMessage {
+	}
+
+	/**
+	 * @param winner the winner's name
+	 * @param claimed false if no one claimed in time and the win went to whoever had Bingo first
+	 */
 	record GameWon(UUID eventId, UUID gameId, long sequence, Instant occurredAt,
-			String winner, List<WinningLine> lines) implements GameEventMessage {
+			String winner, List<WinningLine> lines, boolean claimed) implements GameEventMessage {
 	}
 
 	/** Builds the message for an internal event, leaving out anything secret. */
@@ -77,7 +92,10 @@ public sealed interface GameEventMessage {
 			case GameEvent.GameStarted e -> new GameStarted(eventId, gameId, sequence, occurredAt, e.players());
 			case GameEvent.NumberCalled e -> new NumberCalled(eventId, gameId, sequence, occurredAt,
 					e.number(), Column.forNumber(e.number()), e.calledCount());
-			case GameEvent.GameWon e -> new GameWon(eventId, gameId, sequence, occurredAt, e.winnerName(), e.lines());
+			case GameEvent.LastChance e -> new LastChance(eventId, gameId, sequence, occurredAt, e.until());
+			case GameEvent.ClaimRejected e -> new ClaimRejected(eventId, gameId, sequence, occurredAt, e.name());
+			case GameEvent.GameWon e -> new GameWon(eventId, gameId, sequence, occurredAt,
+					e.winnerName(), e.lines(), e.claimed());
 		};
 	}
 }

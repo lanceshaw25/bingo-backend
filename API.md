@@ -98,6 +98,18 @@ game for now.
 The server then calls a number every `bingo.call-interval` (5 seconds by
 default), starting one interval after the start.
 
+### When the numbers run out
+
+After the 75th number, players get a last chance to claim, for
+`bingo.last-chance` (60 seconds by default). The game view's
+`lastChanceUntil` says when it ends. Claims work as usual meanwhile.
+
+If no one claims in time, the server ends the game itself. By then every
+card is fully marked, so everyone has Bingo. The win goes to the player
+whose card completed a line first (with the fewest numbers called). If
+several players completed their first line with the same number, one of
+them is picked at random. The game view then shows `winClaimed: false`.
+
 ### Claim Bingo
 
 `POST /api/games/{gameId}/players/{playerId}/claims` (no body) → `200 OK`
@@ -109,7 +121,7 @@ default), starting one interval after the start.
 | `result` | Meaning |
 |---|---|
 | `WON` | Valid claim. You won and the game is finished. `lines` lists your complete lines. |
-| `NO_BINGO` | Your card has no complete line yet. No penalty; the game continues. |
+| `NO_BINGO` | Your card has no complete line yet. You stay in the game, but every player is told you claimed wrongly (a `ClaimRejected` event). |
 | `GAME_NOT_IN_PROGRESS` | The game has not started, or someone else already won. |
 
 The server checks the claim against your card and the numbers it has
@@ -130,6 +142,8 @@ right), and `DIAGONAL_UP` (bottom left to top right).
   "players": ["Lance", "Bot"],
   "calledNumbers": [70, 72, 30],
   "winner": null,
+  "winClaimed": null,
+  "lastChanceUntil": null,
   "sequence": 7
 }
 ```
@@ -138,6 +152,12 @@ right), and `DIAGONAL_UP` (bottom left to top right).
 -   `calledNumbers`: in the order they were called. The last one is the
     most recent.
 -   `winner`: the winner's name, or `null`.
+-   `winClaimed`: `true` if the winner claimed Bingo, `false` if no one
+    claimed and the server awarded the win (see
+    [When the numbers run out](#when-the-numbers-run-out)), `null` while
+    there is no winner.
+-   `lastChanceUntil`: once all 75 numbers have been called, when the
+    last chance to claim ends (ISO-8601, UTC); otherwise `null`.
 -   `sequence`: the number of the last game event this state includes.
     Live events carry the same number; see [EVENTS.md](EVENTS.md).
 

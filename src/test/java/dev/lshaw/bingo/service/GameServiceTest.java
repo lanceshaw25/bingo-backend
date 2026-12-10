@@ -12,6 +12,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GameServiceTest {
 
 	private static final Duration INTERVAL = Duration.ofSeconds(3);
+	private static final Duration LAST_CHANCE = Duration.ofSeconds(30);
 
 	private ManualTaskScheduler scheduler;
 	private GameService service;
@@ -29,7 +32,7 @@ class GameServiceTest {
 	@BeforeEach
 	void setUp() {
 		scheduler = new ManualTaskScheduler();
-		service = new GameService(scheduler, new Random(1), new BingoProperties(INTERVAL), GameEventListener.NONE);
+		service = new GameService(scheduler, new Random(1), new BingoProperties(INTERVAL, LAST_CHANCE), GameEventListener.NONE);
 	}
 
 	private GameId startedGameWith(String... names) {
@@ -148,13 +151,51 @@ class GameServiceTest {
 	}
 
 	@Test
-	void callingStopsAfterAllSeventyFiveNumbers() {
+	void afterTheLastNumberCallingStopsAndTheLastChanceOpens() {
 		GameId id = startedGameWith("Lance");
-		scheduler.tick(80);
+		scheduler.tick(75);
 
 		assertThat(calledCount(id)).isEqualTo(75);
-		assertThat(scheduler.activeTasks()).isEmpty();
 		assertThat(service.snapshot(id).status()).as("still open for claims").isEqualTo(GameStatus.IN_PROGRESS);
+		Instant until = ManualTaskScheduler.NOW.plus(LAST_CHANCE);
+		assertThat(service.snapshot(id).lastChanceUntil()).contains(until);
+		assertThat(scheduler.activeTasks()).as("only the end of the last chance").singleElement().satisfies(task -> {
+			assertThat(task.isOneShot()).isTrue();
+			assertThat(task.startTime()).isEqualTo(until);
+		});
+	}
+
+	@Test
+	void whenTheLastChanceEndsUnclaimedTheEarliestBingoWins() {
+		GameId id = service.createGame().id();
+		Player ann = service.join(id, "Ann");
+		Player bob = service.join(id, "Bob");
+		service.start(id);
+		scheduler.tick(75);
+		List<Integer> called = service.snapshot(id).calledNumbers();
+		int annAt = WinChecker.firstBingo(ann.card(), called).orElseThrow().calledCount();
+		int bobAt = WinChecker.firstBingo(bob.card(), called).orElseThrow().calledCount();
+		assertThat(annAt).as("this seed has no tie").isNotEqualTo(bobAt);
+
+		scheduler.tick();
+
+		GameSnapshot finished = service.snapshot(id);
+		assertThat(finished.status()).isEqualTo(GameStatus.FINISHED);
+		assertThat(finished.winner()).contains(annAt < bobAt ? ann.id() : bob.id());
+		assertThat(finished.winClaimed()).isFalse();
+		assertThat(scheduler.activeTasks()).isEmpty();
+	}
+
+	@Test
+	void winningClaimDuringTheLastChanceCancelsIt() {
+		GameId id = service.createGame().id();
+		Player lance = service.join(id, "Lance");
+		service.start(id);
+		scheduler.tick(75);
+
+		assertThat(service.claimBingo(id, lance.id())).isInstanceOf(ClaimResult.Won.class);
+		assertThat(scheduler.activeTasks()).isEmpty();
+		assertThat(service.snapshot(id).winClaimed()).isTrue();
 	}
 
 	@Test
@@ -214,8 +255,10 @@ class GameServiceTest {
 	// --- Properties ---
 
 	@Test
-	void callIntervalMustBePositive() {
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ZERO));
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ofSeconds(-1)));
+	void durationsMustBePositive() {
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ZERO, LAST_CHANCE));
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ofSeconds(-1), LAST_CHANCE));
+		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(INTERVAL, Duration.ZERO))
+				.withMessageContaining("bingo.last-chance");
 	}
 }

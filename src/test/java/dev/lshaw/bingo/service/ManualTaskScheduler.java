@@ -18,16 +18,22 @@ import java.util.concurrent.TimeUnit;
  * tasks, and {@link #tick()} runs each active one once, as if its delay had passed. Tests stay
  * fast and repeatable because nothing waits on a real clock.
  *
- * <p>Only {@link #scheduleWithFixedDelay(Runnable, Instant, Duration)} is supported, since that is
- * all {@link GameService} uses.
+ * <p>Only {@link #scheduleWithFixedDelay(Runnable, Instant, Duration)} (repeating) and
+ * {@link #schedule(Runnable, Instant)} (one-shot: runs on the next tick, then is done) are
+ * supported, since that is all {@link GameService} uses.
  */
 public class ManualTaskScheduler implements TaskScheduler {
 
 	public static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
+	/** @param delay the delay between runs, or {@code null} for a one-shot task */
 	public record ScheduledTask(Runnable task, Instant startTime, Duration delay, ManualFuture future) {
 		public boolean isActive() {
-			return !future.isCancelled();
+			return !future.isDone();
+		}
+
+		public boolean isOneShot() {
+			return delay == null;
 		}
 	}
 
@@ -44,7 +50,12 @@ public class ManualTaskScheduler implements TaskScheduler {
 	/** Runs every task that has not been cancelled, once. */
 	public void tick() {
 		for (ScheduledTask t : activeTasks()) {
-			t.task().run();
+			if (t.isActive()) { // an earlier task in this tick may have cancelled it
+				t.task().run();
+				if (t.isOneShot()) {
+					t.future().finish();
+				}
+			}
 		}
 	}
 
@@ -73,7 +84,9 @@ public class ManualTaskScheduler implements TaskScheduler {
 
 	@Override
 	public ScheduledFuture<?> schedule(Runnable task, Instant startTime) {
-		throw new UnsupportedOperationException();
+		ManualFuture future = new ManualFuture();
+		tasks.add(new ScheduledTask(task, startTime, null, future));
+		return future;
 	}
 
 	@Override
@@ -91,10 +104,15 @@ public class ManualTaskScheduler implements TaskScheduler {
 		throw new UnsupportedOperationException();
 	}
 
-	/** A future that only tracks whether it was cancelled. */
+	/** A future that only tracks whether it was cancelled or, for a one-shot task, has run. */
 	public static final class ManualFuture implements ScheduledFuture<Object> {
 
 		private volatile boolean cancelled;
+		private volatile boolean finished;
+
+		void finish() {
+			finished = true;
+		}
 
 		@Override
 		public boolean cancel(boolean mayInterruptIfRunning) {
@@ -109,7 +127,7 @@ public class ManualTaskScheduler implements TaskScheduler {
 
 		@Override
 		public boolean isDone() {
-			return cancelled;
+			return cancelled || finished;
 		}
 
 		@Override

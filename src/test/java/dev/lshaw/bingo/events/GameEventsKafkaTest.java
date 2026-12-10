@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.fail;
  * Plays real games against an embedded Kafka broker and reads the raw JSON from the topic, the
  * way any other consumer would.
  */
-@SpringBootTest(properties = "bingo.call-interval=20ms")
+@SpringBootTest(properties = {"bingo.call-interval=20ms", "bingo.last-chance=200ms"})
 @EmbeddedKafka
 class GameEventsKafkaTest {
 
@@ -140,7 +140,41 @@ class GameEventsKafkaTest {
 		assertThat(type(won)).isEqualTo("GameWon");
 		assertThat(JsonPath.<String>read(won, "$.winner")).isEqualTo("Lance");
 		assertThat(JsonPath.<List<String>>read(won, "$.lines")).isNotEmpty();
+		assertThat(JsonPath.<Boolean>read(won, "$.claimed")).isTrue();
 		assertThat(JsonPath.<Integer>read(won, "$.sequence")).isEqualTo(games.snapshot(game).sequence());
 		assertThat(won).doesNotContain(lance.id().toString());
+	}
+
+	@Test
+	void rejectedClaimPublishesClaimRejectedWithTheName() {
+		GameId game = games.createGame().id();
+		Player lance = games.join(game, "Lance");
+		games.start(game);
+		games.claimBingo(game, lance.id()); // nothing called yet, so no Bingo
+
+		String rejected = eventsFor(game, events -> countOf(events, "ClaimRejected") == 1).stream()
+				.map(ConsumerRecord::value).filter(json -> type(json).equals("ClaimRejected")).findFirst().orElseThrow();
+		assertThat(JsonPath.<String>read(rejected, "$.name")).isEqualTo("Lance");
+		assertThat(rejected).doesNotContain(lance.id().toString());
+	}
+
+	@Test
+	void unclaimedGamePublishesLastChanceThenAnAwardedWin() {
+		GameId game = games.createGame().id();
+		Player lance = games.join(game, "Lance");
+		games.start(game);
+
+		List<String> json = eventsFor(game, events -> countOf(events, "GameWon") == 1).stream()
+				.map(ConsumerRecord::value).toList();
+		String lastChance = json.get(json.size() - 2);
+		String won = json.getLast();
+
+		assertThat(type(lastChance)).isEqualTo("LastChance");
+		assertThat(Instant.parse(JsonPath.read(lastChance, "$.until")))
+				.isEqualTo(games.snapshot(game).lastChanceUntil().orElseThrow());
+		assertThat(type(won)).isEqualTo("GameWon");
+		assertThat(JsonPath.<String>read(won, "$.winner")).isEqualTo("Lance");
+		assertThat(JsonPath.<Boolean>read(won, "$.claimed")).isFalse();
+		assertThat(countOf(json, "NumberCalled")).isEqualTo(75);
 	}
 }

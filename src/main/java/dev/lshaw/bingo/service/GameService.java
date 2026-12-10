@@ -23,7 +23,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.random.RandomGenerator;
 
 /**
- * Holds every game and runs the timer that calls each game's numbers.
+ * Holds every game and runs its timers: calling each game's numbers, and ending the last chance
+ * to claim once the numbers run out.
  *
  * <p>Games are kept in memory, so they are lost when the server restarts. Game rules live in
  * {@link Game}; this class finds the right game, delegates to it, and schedules number calls.
@@ -39,10 +40,13 @@ public class GameService {
 	private final Map<GameId, Game> games = new ConcurrentHashMap<>();
 	/** The repeating number-calling task for each game that is being called. */
 	private final Map<GameId, ScheduledFuture<?>> callingTasks = new ConcurrentHashMap<>();
+	/** The task that ends each game's last chance to claim, while it is open. */
+	private final Map<GameId, ScheduledFuture<?>> lastChanceTasks = new ConcurrentHashMap<>();
 
 	private final TaskScheduler scheduler;
 	private final RandomGenerator rng;
 	private final Duration callInterval;
+	private final Duration lastChance;
 	private final GameEventListener events;
 
 	public GameService(TaskScheduler scheduler, RandomGenerator rng, BingoProperties properties,
@@ -50,6 +54,7 @@ public class GameService {
 		this.scheduler = scheduler;
 		this.rng = rng;
 		this.callInterval = properties.callInterval();
+		this.lastChance = properties.lastChance();
 		this.events = events;
 	}
 
@@ -106,7 +111,7 @@ public class GameService {
 	}
 
 	/**
-	 * A player claims Bingo. A winning claim also stops the game's number calling.
+	 * A player claims Bingo. A winning claim also stops the game's timers.
 	 *
 	 * @throws GameNotFoundException if there is no such game
 	 * @throws PlayerNotFoundException if the game has no such player
@@ -121,20 +126,51 @@ public class GameService {
 		ClaimResult result = game.claimBingo(playerId);
 		if (result instanceof ClaimResult.Won won) {
 			stopCalling(gameId);
+			cancelLastChance(gameId);
 			log.info("Player {} won game {} with {}", playerId, gameId, won.lines());
 		}
 		return result;
 	}
 
-	/** Run by the scheduler for each game. Stops itself when the game has nothing left to call. */
+	/**
+	 * Run by the scheduler for each game. After the last number it stops itself and opens the
+	 * last chance right away, rather than one interval later.
+	 */
 	private void callNextNumber(GameId gameId) {
 		Game game = games.get(gameId);
 		OptionalInt number = game == null ? OptionalInt.empty() : game.tryCallNextNumber();
-		if (number.isPresent()) {
-			int n = number.getAsInt();
-			log.info("Game {} called {}-{}", gameId, Column.forNumber(n), n);
-		} else {
+		if (number.isEmpty()) {
 			stopCalling(gameId);
+			return;
+		}
+		int n = number.getAsInt();
+		log.info("Game {} called {}-{}", gameId, Column.forNumber(n), n);
+		if (!game.hasNumbersLeft()) {
+			stopCalling(gameId);
+			startLastChance(game);
+		}
+	}
+
+	private void startLastChance(Game game) {
+		Instant until = scheduler.getClock().instant().plus(lastChance);
+		// False if a claim won since the last number was called; then there is nothing to end.
+		if (game.startLastChance(until)) {
+			lastChanceTasks.put(game.id(), scheduler.schedule(() -> endLastChance(game), until));
+			log.info("Game {} called every number; last chance to claim until {}", game.id(), until);
+		}
+	}
+
+	/** Run by the scheduler when a game's last chance ends. */
+	private void endLastChance(Game game) {
+		lastChanceTasks.remove(game.id());
+		game.endLastChance().ifPresent(winner ->
+				log.info("No one claimed game {}; {} ({}) had Bingo first and wins", game.id(), winner.name(), winner.id()));
+	}
+
+	private void cancelLastChance(GameId gameId) {
+		ScheduledFuture<?> task = lastChanceTasks.remove(gameId);
+		if (task != null) {
+			task.cancel(false);
 		}
 	}
 
