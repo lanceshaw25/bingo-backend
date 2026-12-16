@@ -336,6 +336,31 @@ strategies until the core game works.
     holds it. Running more than one instance for real needs shared game
     state or routing requests by game.
 
+## Known issues
+
+Found while building the React client (milestone 4). Neither blocks
+local development; both should be fixed before a public deployment.
+
+-   **SUBSCRIBE gets no receipt.** A STOMP client can add a `receipt`
+    header to `SUBSCRIBE` to learn when the subscription is in place,
+    but Spring's simple broker does not answer it. Clients therefore
+    wait a moment (300 ms) before fetching the game view, as
+    `scripts/watch-game.mjs` and the React client do. An event missed in
+    that window is caught by the next event's sequence gap, unless no
+    next event comes for a while (such as a join before the game
+    starts). Fix: send a `RECEIPT` once a subscription is registered,
+    for example from a channel interceptor, and have clients wait for
+    it.
+-   **No STOMP heartbeats.** The server answers `CONNECT` with
+    `heart-beat:0,0`, so neither side checks that a quiet connection
+    is still alive. A connection that dies silently (a laptop sleeping,
+    a phone changing networks) goes unnoticed until the operating
+    system gives up on it, and the client does not reconnect until
+    then. Fix: give the simple broker a task scheduler and heartbeat
+    interval (`enableSimpleBroker(...).setTaskScheduler(...)
+    .setHeartbeatValue(...)`); stompjs already asks for 10-second
+    heartbeats.
+
 ## Working style
 
 Build this incrementally and understand each layer before adding the
