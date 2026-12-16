@@ -328,6 +328,29 @@ strategies until the core game works.
     API needs CORS and the WebSocket endpoint needs an origin check. One
     setting, `bingo.web.allowed-origins`, drives both, so the two cannot
     drift apart. No cookies are used, so CORS does not allow credentials.
+-   **The React client follows a game with a reducer.** The rules in
+    [EVENTS.md](EVENTS.md) (hold events until the game view arrives,
+    drop those it includes, apply the rest in order, fetch a fresh view
+    on a gap or reconnect) live in one pure function of state and
+    action, which is unit-tested without a browser or server. The
+    STOMP connection and fetches only carry out what it asks for: on a
+    gap, the reducer records that it needs a fresh view, and an effect
+    fetches one. The browser has no Kafka access and no knowledge of it.
+-   **Marks belong to the player.** Marking squares helps the player
+    keep track; it is saved in the browser and never sent. The server
+    judges a claim only against the numbers it has called. As on a
+    paper card, any number can be marked, called or not. A first
+    version allowed only called numbers, but then tapping every square
+    marked exactly the called ones, which made the card do the
+    player's job. The Bingo button is always enabled. Noticing your
+    Bingo, and not claiming on a mismarked card, is the game; strikes
+    are the cost of guessing. lanceBot will play by the same rules, so
+    a bot's edge is speed, which may call for a handicap.
+-   **One player per browser.** The client keeps each game's player ID
+    in `localStorage`, so a reload offers Rejoin. Every tab in a browser
+    shares it, so a second player on the same computer needs a private
+    window or another browser. This stands in for user accounts until
+    there are some.
 
 ## Open design questions
 
