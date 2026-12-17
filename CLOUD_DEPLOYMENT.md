@@ -13,13 +13,50 @@ The project is organized into separate Git repositories:
 
 The backend owns the authoritative game state and rules. Kafka handles backend events, and the backend distributes relevant events to connected clients over WebSockets. Neither the browser nor the bot connects directly to Kafka.
 
-## Cloud Strategy: Evaluate Azure and OCI, Then Deploy to AWS
+## Current Plan: AWS First, with CDK
 
-The goal is to get a working application deployed affordably, then use the project as an opportunity to gain practical experience with major cloud platforms.
+**Status (December 2026): paused.** The app is containerized and checked locally (step 1 below). Further AWS work waits until I've worked through more of the Udemy course "Claude Code for AWS: AI-Native Cloud & DevOps Engineering", which covers the same tools (AWS MCP, CDK, GitHub Actions, CloudWatch). The steps follow the course as it reaches each tool.
+
+The order changed: AWS comes first, because the course makes it the best learning path. It is still a temporary deployment: up while learning, then torn down. Azure, OCI, and GCP remain options for a cheaper long-running demo, using Terraform (see [Other Clouds](#other-clouds-later)).
+
+### Architecture
+
+```
+Browser ─HTTPS─▶ CloudFront (xxxx.cloudfront.net)
+                  ├─ /*            → S3 bucket (private): the built React app
+                  └─ /api/*, /ws   → ALB (HTTP, reachable only from CloudFront) → ECS Fargate (backend, 1 task)
+                                                                                   └─ 9092 → EC2 t4g.small running Kafka
+```
+
+- **One address for everything.** The page, REST API, and WebSocket all come from the CloudFront address, so the browser makes no cross-origin requests. CloudFront also provides HTTPS without a domain of my own, so no ACM certificate or DNS is needed. The backend still checks the WebSocket's `Origin`, so it is given `BINGO_WEB_ALLOWEDORIGINS=https://<distribution domain>`.
+- **Exactly one backend task.** Games live in memory, so two tasks would split them. Deploys stop the old task before starting the new one; a deploy loses the games in progress, as a restart does locally.
+- **Kafka on a small EC2 instance** (the same `apache/kafka` image as `compose.yaml`), reachable only from the backend. Shell access through SSM Session Manager, with no SSH keys.
+- **No NAT gateway** (about $33/month): public subnets only, with security groups admitting only the load balancer (to the backend), the backend (to Kafka), and CloudFront (to the load balancer).
+- **ARM64 (Graviton)** for Fargate and EC2, as it is cheaper.
+- **Rough cost** in us-west-2: about $55–60/month, or $2/day while it is up. Most of it is the load balancer, public IPv4 addresses, Fargate, and the EC2 instance.
+
+### Steps
+
+0. **Account and safety:** AWS CLI v2, IAM Identity Center (SSO) login instead of the root user, an AWS Budget with email alerts (created by hand so it outlives teardowns), and `cdk bootstrap`. Create the `bingo-infrastructure` repository.
+1. **Make the app deployable** — *done, local only*:
+   - `bingo-backend/Dockerfile` builds the container image; `/actuator/health` is the load balancer's health check; settings come from environment variables (`SPRING_KAFKA_BOOTSTRAP_SERVERS`, `BINGO_WEB_ALLOWEDORIGINS`).
+   - The frontend builds with `VITE_BINGO_URL=` (empty) to use the page's own address.
+   - `bingo-backend/compose.prod.yaml` runs the image, Kafka, and nginx standing in for CloudFront, on `http://localhost:8088`.
+2. **CDK app** in `bingo-infrastructure/aws` (TypeScript): VPC, Kafka EC2, ECR, ECS Fargate, ALB, S3, CloudFront, log groups. Everything is destroyable with `cdk destroy`. Assertion tests for the security rules.
+3. **First deploy by hand:** `cdk deploy`, push the image, upload the frontend, and play a game at the CloudFront address.
+4. **GitHub Actions:** GitHub OIDC roles (no stored AWS keys), one per repository, limited to what it deploys. Backend: test, build the ARM64 image, push, redeploy. Frontend: test, build, upload, invalidate the CloudFront cache. Infrastructure: synth and tests; `cdk deploy` stays manual.
+5. **Observability:** CloudWatch Logs and Logs Insights queries, alarms on unhealthy hosts and 5xx errors, the AWS MCP server in Claude Code, and ECS Exec.
+6. **Document and tear down:** a README in `bingo-infrastructure`, then `cdk destroy` and a check for leftover billable resources.
+
+Before deploying, fix the game screen's handling of a game that no longer exists (see Known issues in [DEVELOPMENT.md](DEVELOPMENT.md#known-issues)): every deploy restarts the backend and loses its games.
+
+## Other Clouds (Later)
+
+The original plan, kept for the follow-up: evaluate Azure and OCI (and possibly GCP) for an affordable, longer-running demo, with Terraform as the infrastructure as code.
 
 Rather than committing immediately to OCI, evaluate Azure first. I've never used an Azure free trial, and Azure is a major enterprise cloud platform that would be valuable to learn.
 
-### 1. Initial Cloud Deployment — Azure or OCI
+### Azure or OCI
 
 Evaluate the free and low-cost options available through both platforms.
 
@@ -40,9 +77,9 @@ Evaluate the free and low-cost options available through both platforms.
 
 The priority is getting the application working reliably, not building an elaborate production infrastructure.
 
-### 2. AWS — Temporary Hands-On Deployment
+### AWS — Temporary Hands-On Deployment (Original Notes)
 
-After the application is working, deploy it to AWS to gain practical, demonstrable AWS experience.
+The original AWS notes, now superseded by [Current Plan](#current-plan-aws-first-with-cdk) above. Deploy to AWS to gain practical, demonstrable AWS experience.
 
 This is intended to be a temporary learning exercise, not necessarily the permanent hosting environment.
 
@@ -81,11 +118,11 @@ The goal is to gain real AWS deployment experience without paying to host the ap
 
 ## Infrastructure as Code
 
-Prefer Terraform for this project, although AWS CDK is also an option.
+Use AWS CDK in TypeScript for AWS: it is what the course teaches, and TypeScript is CDK's most widely used language. Use Terraform for Azure, OCI, or GCP later; it works across clouds.
 
 Avoid building the infrastructure entirely by hand. Manual configuration is error-prone and difficult to reproduce.
 
-Keep the infrastructure definitions in the `bingo-infrastructure` repository, with separate Azure, OCI, and AWS configurations as appropriate.
+Keep the infrastructure definitions in the `bingo-infrastructure` repository, with a folder per cloud (`aws/` first).
 
 ## Portfolio and Resume Value
 
@@ -98,7 +135,7 @@ The project should provide demonstrable experience with:
 - Docker and container deployment.
 - AWS ECS/Fargate, ECR, EC2, VPC, security groups, ALB, IAM, ACM, and CloudWatch.
 - GitHub Actions CI/CD.
-- Terraform / infrastructure as code.
+- AWS CDK (TypeScript) and Terraform / infrastructure as code.
 - Potentially Azure Container Apps, Static Web Apps, and Azure networking.
 - Deploying the same application across different cloud environments.
 
@@ -107,8 +144,8 @@ Be accurate when describing the experience. These will be hands-on portfolio dep
 ## Guiding Principles
 
 - Build the application first.
-- Evaluate Azure's free trial and OCI's Always Free offerings before choosing the initial hosting environment.
-- Use AWS as a temporary learning environment to gain practical cloud deployment experience.
+- Use AWS as a temporary learning environment to gain practical cloud deployment experience, following the course.
+- Evaluate Azure's free trial and OCI's Always Free offerings for a longer-running demo.
 - Keep infrastructure definitions reproducible and version-controlled.
 - Avoid unnecessary complexity and ongoing cloud costs.
 - Document what was actually implemented and learned.

@@ -359,6 +359,21 @@ strategies until the core game works.
     holds it. Running more than one instance for real needs shared game
     state or routing requests by game.
 
+## Known issues
+
+-   **A game that no longer exists.** When a game disappears (the
+    backend restarted, a deploy replaced it, or the game timed out), a
+    player still on its page sees "No game with ID ...", but the screen
+    still offers Start game and retries fetching the game every 2
+    seconds. It should stop retrying on a 404, say the game has ended
+    or no longer exists, and offer Back to lobby. Fix before deploying,
+    since every deploy restarts the backend.
+-   **`Location` headers name the wrong host behind a proxy.** Create
+    and join answer with a `Location` built from the host the request
+    reached (the backend's own), not the public address. The React
+    client does not use it. Fix when deploying, by having Spring trust
+    the proxy's forwarded headers.
+
 ## Working style
 
 Build this incrementally and understand each layer before adding the
@@ -368,10 +383,12 @@ decisions---not simply generate a finished application.
 
 ## Deployment
 
-Undecided. Local development and a working multiplayer game come first;
-deploying a public demo is a later milestone. The options under
-consideration (Azure, OCI, and a temporary AWS deployment for hands-on
-experience) are in [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md).
+AWS first, as a temporary deployment for hands-on experience, built
+with AWS CDK in TypeScript; later perhaps Azure, OCI, or GCP with
+Terraform for a longer-running demo. The app is containerized
+(`Dockerfile`, `compose.prod.yaml`); the AWS work is paused while I
+work through a course on the same tools. The plan and its status are
+in [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md).
 
 Whatever the choice, the deployment should:
 
