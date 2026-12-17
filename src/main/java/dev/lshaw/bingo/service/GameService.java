@@ -11,6 +11,7 @@ import dev.lshaw.bingo.game.Player;
 import dev.lshaw.bingo.game.PlayerId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -63,7 +64,11 @@ public class GameService {
 	private final Duration unstartedGameTtl;
 	private final GameEventListener events;
 
-	public GameService(TaskScheduler scheduler, RandomGenerator rng, BingoProperties properties,
+	/**
+	 * @param scheduler runs the games' timers. The app has two schedulers (see
+	 *     {@code GameConfig#gameScheduler}), so this names the game one.
+	 */
+	public GameService(@Qualifier(GameConfig.GAME_SCHEDULER) TaskScheduler scheduler, RandomGenerator rng, BingoProperties properties,
 			GameEventListener events) {
 		this.scheduler = scheduler;
 		this.rng = rng;

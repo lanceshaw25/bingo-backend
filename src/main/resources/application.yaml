@@ -28,6 +28,15 @@ spring:
         # events are sent while a game's lock is held, so fail sooner if Kafka is down.
         max.block.ms: 5000
 
+  # The scheduler that runs the games (calling numbers, last chances, removing old games); see
+  # GameConfig. Each task is short, but one can block while Kafka is down, so a few threads keep
+  # one game from holding up the others.
+  task:
+    scheduling:
+      pool:
+        size: 4
+      thread-name-prefix: game-
+
 bingo:
   # How long to wait between called numbers.
   call-interval: 5s
