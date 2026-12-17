@@ -177,6 +177,21 @@ class GameEventsWebSocketTest {
 	}
 
 	@Test
+	void serverAgreesToHeartbeats() throws Exception {
+		// The client's CONNECT asks for heart-beat:10000,10000, as stompjs does. CONNECTED gives
+		// the server's side: how often it will send, and how often it wants to hear from us.
+		CompletableFuture<String> heartbeat = new CompletableFuture<>();
+		connect(new StompSessionHandlerAdapter() {
+			@Override
+			public void afterConnected(StompSession session, StompHeaders connected) {
+				heartbeat.complete(connected.getFirst("heart-beat"));
+			}
+		});
+
+		assertThat(heartbeat.get(5, TimeUnit.SECONDS)).isEqualTo("10000,10000");
+	}
+
+	@Test
 	void clientsCannotSendToAGameTopic() throws Exception {
 		GameId game = games.createGame().id();
 		String destination = GameEventRelay.destination(game.value());

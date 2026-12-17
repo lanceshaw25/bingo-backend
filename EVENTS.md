@@ -24,6 +24,15 @@ delivered. Follow the steps in
 [Using `sequence` to stay in sync](#using-sequence-to-stay-in-sync) to
 fill in what came before.
 
+The server sends heartbeats if the client asks for them in `CONNECT`
+(`heart-beat:<send>,<receive>`, in milliseconds). It sends one every 10
+seconds on an otherwise quiet connection, and expects the same from
+the client: a client that asks for heartbeats and then sends nothing
+for 30 seconds is disconnected. A client that notices missing
+heartbeats knows the connection is dead and can reconnect.
+`@stomp/stompjs` and Spring's Java client ask for 10-second heartbeats
+by default.
+
 Clients can only receive. A client that `SEND`s to `/topic/...` gets an
 `ERROR` frame and is disconnected; only the server publishes game
 events. Actions such as joining and claiming use the REST API.

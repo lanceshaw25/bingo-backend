@@ -359,21 +359,6 @@ strategies until the core game works.
     holds it. Running more than one instance for real needs shared game
     state or routing requests by game.
 
-## Known issues
-
-Found while building the React client (milestone 4). It does not block
-local development, but should be fixed before a public deployment.
-
--   **No STOMP heartbeats.** The server answers `CONNECT` with
-    `heart-beat:0,0`, so neither side checks that a quiet connection
-    is still alive. A connection that dies silently (a laptop sleeping,
-    a phone changing networks) goes unnoticed until the operating
-    system gives up on it, and the client does not reconnect until
-    then. Fix: give the simple broker a task scheduler and heartbeat
-    interval (`enableSimpleBroker(...).setTaskScheduler(...)
-    .setHeartbeatValue(...)`); stompjs already asks for 10-second
-    heartbeats.
-
 ## Working style
 
 Build this incrementally and understand each layer before adding the

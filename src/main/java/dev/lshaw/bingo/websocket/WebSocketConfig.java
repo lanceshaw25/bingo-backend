@@ -1,9 +1,12 @@
 package dev.lshaw.bingo.websocket;
 
 import dev.lshaw.bingo.web.WebProperties;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
@@ -37,10 +40,26 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	/** Destinations starting with this are handled by the broker: clients subscribe to them. */
 	static final String TOPIC_PREFIX = "/topic";
 
+	/**
+	 * How often each side must send something, in milliseconds: a frame or, on a quiet
+	 * connection, a heartbeat (a bare newline). Matches the stompjs client's default.
+	 */
+	static final long HEARTBEAT_MS = 10_000;
+
 	private final WebProperties properties;
 
-	WebSocketConfig(WebProperties properties) {
+	private final TaskScheduler heartbeatScheduler;
+
+	/**
+	 * {@code messageBrokerTaskScheduler} is a scheduler Spring's STOMP support defines for the
+	 * broker. It is built from this very configuration, so asking for it directly would be a
+	 * cycle; {@code @Lazy} injects a stand-in that finds the real one on first use, by which time
+	 * it exists.
+	 */
+	WebSocketConfig(WebProperties properties,
+			@Lazy @Qualifier("messageBrokerTaskScheduler") TaskScheduler heartbeatScheduler) {
 		this.properties = properties;
+		this.heartbeatScheduler = heartbeatScheduler;
 	}
 
 	/**
@@ -71,6 +90,13 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	 *       knows the clients connected to this instance; that is why events travel between
 	 *       instances through Kafka. (Spring can instead relay to an external broker such as
 	 *       RabbitMQ; we do not need that.)
+	 *   <li>Heartbeats: in {@code CONNECT} a client says how often it can send and wants to receive
+	 *       heartbeats; {@code CONNECTED} carries the server's side. With a scheduler and
+	 *       {@link #HEARTBEAT_MS}, the broker sends a heartbeat when it has sent nothing else for
+	 *       that long, and closes a connection it has heard nothing from for three times that long.
+	 *       The client does the same, so a connection that died silently (a laptop asleep, a phone
+	 *       changing networks) is noticed within seconds and the client reconnects. Without them
+	 *       ({@code heart-beat:0,0}) nobody notices until the operating system gives up.
 	 *   <li>{@code setApplicationDestinationPrefixes("/app")}: frames a client {@code SEND}s to
 	 *       {@code /app/...} would go to {@code @MessageMapping} methods in our code, like REST
 	 *       controllers for STOMP. Clients use REST for actions today, so nothing listens there yet.
@@ -78,7 +104,9 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	 */
 	@Override
 	public void configureMessageBroker(MessageBrokerRegistry registry) {
-		registry.enableSimpleBroker(TOPIC_PREFIX);
+		registry.enableSimpleBroker(TOPIC_PREFIX)
+				.setTaskScheduler(heartbeatScheduler)
+				.setHeartbeatValue(new long[] {HEARTBEAT_MS, HEARTBEAT_MS}); // {send, receive}
 		registry.setApplicationDestinationPrefixes("/app");
 	}
 
