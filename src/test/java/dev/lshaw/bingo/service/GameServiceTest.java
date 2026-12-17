@@ -25,6 +25,8 @@ class GameServiceTest {
 
 	private static final Duration INTERVAL = Duration.ofSeconds(3);
 	private static final Duration LAST_CHANCE = Duration.ofSeconds(30);
+	private static final Duration FINISHED_TTL = Duration.ofMinutes(30);
+	private static final Duration UNSTARTED_TTL = Duration.ofHours(1);
 
 	private ManualTaskScheduler scheduler;
 	private GameService service;
@@ -32,7 +34,11 @@ class GameServiceTest {
 	@BeforeEach
 	void setUp() {
 		scheduler = new ManualTaskScheduler();
-		service = new GameService(scheduler, new Random(1), new BingoProperties(INTERVAL, LAST_CHANCE, 3), GameEventListener.NONE);
+		service = new GameService(scheduler, new Random(1), properties(INTERVAL, LAST_CHANCE, 3), GameEventListener.NONE);
+	}
+
+	private static BingoProperties properties(Duration callInterval, Duration lastChance, int maxStrikes) {
+		return new BingoProperties(callInterval, lastChance, maxStrikes, FINISHED_TTL, UNSTARTED_TTL);
 	}
 
 	private GameId startedGameWith(String... names) {
@@ -65,10 +71,80 @@ class GameServiceTest {
 	}
 
 	@Test
-	void gamesListsEveryGame() {
-		GameId a = service.createGame().id();
-		GameId b = service.createGame().id();
-		assertThat(service.games()).extracting(GameSnapshot::id).containsExactlyInAnyOrder(a, b);
+	void gamesListsEveryGameNewestFirst() {
+		GameId older = service.createGame().id();
+		scheduler.advance(Duration.ofSeconds(1));
+		GameId newer = service.createGame().id();
+
+		assertThat(service.games()).extracting(listed -> listed.game().id()).containsExactly(newer, older);
+		assertThat(service.games()).extracting(GameService.ListedGame::createdAt)
+				.containsExactly(ManualTaskScheduler.NOW.plusSeconds(1), ManualTaskScheduler.NOW);
+	}
+
+	// --- Removing games that are over ---
+
+	/** A game that ends at once: its only player strikes out before any number is called. */
+	private GameId finishedGame() {
+		GameId id = startedGameWith("Lance");
+		PlayerId lance = service.snapshot(id).players().getFirst().id();
+		for (int i = 0; i < 3; i++) {
+			service.claimBingo(id, lance);
+		}
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.FINISHED);
+		return id;
+	}
+
+	@Test
+	void unstartedGameIsRemovedAfterItsTimeToLive() {
+		GameId id = service.createGame().id();
+
+		scheduler.advance(UNSTARTED_TTL.minusSeconds(1));
+		service.removeExpiredGames();
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.WAITING_FOR_PLAYERS);
+
+		scheduler.advance(Duration.ofSeconds(1));
+		service.removeExpiredGames();
+		assertThatThrownBy(() -> service.snapshot(id)).isInstanceOf(GameNotFoundException.class);
+		assertThat(service.games()).isEmpty();
+	}
+
+	@Test
+	void finishedGameIsRemovedTimeToLiveAfterItFinished() {
+		scheduler.advance(Duration.ofHours(5)); // a long-running game: only the finish time counts
+		GameId id = finishedGame();
+
+		scheduler.advance(FINISHED_TTL.minusSeconds(1));
+		service.removeExpiredGames();
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.FINISHED);
+
+		scheduler.advance(Duration.ofSeconds(1));
+		service.removeExpiredGames();
+		assertThatThrownBy(() -> service.snapshot(id)).isInstanceOf(GameNotFoundException.class);
+	}
+
+	@Test
+	void gameFinishedByTheLastChanceIsRemovedTimeToLiveAfterward() {
+		GameId id = startedGameWith("Lance");
+		scheduler.tick(75); // every number, then the last chance opens
+		scheduler.advance(LAST_CHANCE);
+		scheduler.tick(); // the last chance ends: Lance wins unclaimed
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.FINISHED);
+
+		scheduler.advance(FINISHED_TTL.minusSeconds(1));
+		service.removeExpiredGames();
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.FINISHED);
+
+		scheduler.advance(Duration.ofSeconds(1));
+		service.removeExpiredGames();
+		assertThatThrownBy(() -> service.snapshot(id)).isInstanceOf(GameNotFoundException.class);
+	}
+
+	@Test
+	void gameInProgressIsNeverRemoved() {
+		GameId id = startedGameWith("Lance");
+		scheduler.advance(Duration.ofDays(1));
+		service.removeExpiredGames();
+		assertThat(service.snapshot(id).status()).isEqualTo(GameStatus.IN_PROGRESS);
 	}
 
 	@Test
@@ -284,11 +360,17 @@ class GameServiceTest {
 
 	@Test
 	void durationsMustBePositive() {
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ZERO, LAST_CHANCE, 3));
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(Duration.ofSeconds(-1), LAST_CHANCE, 3));
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(INTERVAL, Duration.ZERO, 3))
+		assertThatIllegalArgumentException().isThrownBy(() -> properties(Duration.ZERO, LAST_CHANCE, 3));
+		assertThatIllegalArgumentException().isThrownBy(() -> properties(Duration.ofSeconds(-1), LAST_CHANCE, 3));
+		assertThatIllegalArgumentException().isThrownBy(() -> properties(INTERVAL, Duration.ZERO, 3))
 				.withMessageContaining("bingo.last-chance");
-		assertThatIllegalArgumentException().isThrownBy(() -> new BingoProperties(INTERVAL, LAST_CHANCE, 0))
+		assertThatIllegalArgumentException().isThrownBy(() -> properties(INTERVAL, LAST_CHANCE, 0))
 				.withMessageContaining("bingo.max-strikes");
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> new BingoProperties(INTERVAL, LAST_CHANCE, 3, Duration.ZERO, UNSTARTED_TTL))
+				.withMessageContaining("bingo.finished-game-ttl");
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> new BingoProperties(INTERVAL, LAST_CHANCE, 3, FINISHED_TTL, Duration.ZERO))
+				.withMessageContaining("bingo.unstarted-game-ttl");
 	}
 }

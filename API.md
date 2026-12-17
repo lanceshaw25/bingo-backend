@@ -62,9 +62,17 @@ game. The body is a [game](#game).
 
 ``` json
 [
-  {"id": "51e4cb87-...", "status": "WAITING_FOR_PLAYERS", "playerCount": 2, "calledCount": 0}
+  {"id": "51e4cb87-...", "status": "WAITING_FOR_PLAYERS", "playerCount": 2, "calledCount": 0,
+   "createdAt": "2026-12-16T21:25:47.055Z"}
 ]
 ```
+
+Newest first. Games do not stay forever: a finished game is removed 30
+minutes after it finished, and a game nobody starts is removed an hour
+after it was created (`bingo.finished-game-ttl` and
+`bingo.unstarted-game-ttl`). After that, asking for the game or its
+players gives `404`. A game in progress is never removed; it always
+finishes after the last number and the last chance.
 
 ### Get a game
 

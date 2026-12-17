@@ -12,20 +12,24 @@ import dev.lshaw.bingo.game.PlayerId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.random.RandomGenerator;
 
 /**
- * Holds every game and runs its timers: calling each game's numbers, and ending the last chance
- * to claim once the numbers run out.
+ * Holds every game and runs its timers: calling each game's numbers, ending the last chance to
+ * claim once the numbers run out, and removing games that are over (see
+ * {@link #removeExpiredGames()}).
  *
  * <p>Games are kept in memory, so they are lost when the server restarts. Game rules live in
  * {@link Game}; this class finds the right game, delegates to it, and schedules number calls.
@@ -39,6 +43,12 @@ public class GameService {
 	private static final Logger log = LoggerFactory.getLogger(GameService.class);
 
 	private final Map<GameId, Game> games = new ConcurrentHashMap<>();
+	/**
+	 * When each game was created and, once it is over, finished. {@link Game} has no clock, so
+	 * the service keeps the times; they order the list of games and decide when games are removed.
+	 */
+	private final Map<GameId, Instant> createdAt = new ConcurrentHashMap<>();
+	private final Map<GameId, Instant> finishedAt = new ConcurrentHashMap<>();
 	/** The repeating number-calling task for each game that is being called. */
 	private final Map<GameId, ScheduledFuture<?>> callingTasks = new ConcurrentHashMap<>();
 	/** The task that ends each game's last chance to claim, while it is open. */
@@ -49,6 +59,8 @@ public class GameService {
 	private final Duration callInterval;
 	private final Duration lastChance;
 	private final int maxStrikes;
+	private final Duration finishedGameTtl;
+	private final Duration unstartedGameTtl;
 	private final GameEventListener events;
 
 	public GameService(TaskScheduler scheduler, RandomGenerator rng, BingoProperties properties,
@@ -58,6 +70,8 @@ public class GameService {
 		this.callInterval = properties.callInterval();
 		this.lastChance = properties.lastChance();
 		this.maxStrikes = properties.maxStrikes();
+		this.finishedGameTtl = properties.finishedGameTtl();
+		this.unstartedGameTtl = properties.unstartedGameTtl();
 		this.events = events;
 	}
 
@@ -67,14 +81,24 @@ public class GameService {
 		// GameCreated was sent from the constructor, just before this put. A client reacting to it
 		// could in theory ask for the game first and get a 404, but Kafka's round trip makes that
 		// very unlikely.
+		createdAt.put(game.id(), now());
 		games.put(game.id(), game);
 		log.info("Created game {}", game.id());
 		return game.snapshot();
 	}
 
-	/** Every game, in no particular order. */
-	public List<GameSnapshot> games() {
-		return games.values().stream().map(Game::snapshot).toList();
+	/** A game in the list of games, with when it was created. */
+	public record ListedGame(GameSnapshot game, Instant createdAt) {
+	}
+
+	/** Every game, newest first. */
+	public List<ListedGame> games() {
+		return games.values().stream()
+				.map(game -> new ListedGame(game.snapshot(), createdAt.get(game.id())))
+				// A game being created or removed this instant may be missing its time; skip it.
+				.filter(listed -> listed.createdAt() != null)
+				.sorted(Comparator.comparing(ListedGame::createdAt).reversed())
+				.toList();
 	}
 
 	/** @throws GameNotFoundException if there is no such game */
@@ -138,6 +162,7 @@ public class GameService {
 		if (game.status() == GameStatus.FINISHED) {
 			stopCalling(gameId);
 			cancelLastChance(gameId);
+			finishedAt.putIfAbsent(gameId, now());
 		}
 		return result;
 	}
@@ -175,6 +200,47 @@ public class GameService {
 		lastChanceTasks.remove(game.id());
 		game.endLastChance().ifPresent(winner ->
 				log.info("No one claimed game {}; {} ({}) had Bingo first and wins", game.id(), winner.name(), winner.id()));
+		if (game.status() == GameStatus.FINISHED) {
+			finishedAt.putIfAbsent(game.id(), now());
+		}
+	}
+
+	/**
+	 * Removes games that are over, so the list of games (and the memory they use) does not grow
+	 * forever: finished games {@code bingo.finished-game-ttl} after they finished, and games nobody
+	 * started {@code bingo.unstarted-game-ttl} after they were created. Games in progress are left
+	 * alone; they always finish, after the last number and the last chance.
+	 *
+	 * <p>{@code @Scheduled} has Spring run this every minute, so a game goes up to a minute after
+	 * its time. A removed game is simply gone: asking for it gives 404, like a game that never was.
+	 * No event is sent; players still on the game's page keep what they see.
+	 */
+	@Scheduled(fixedDelay = 1, initialDelay = 1, timeUnit = TimeUnit.MINUTES)
+	public void removeExpiredGames() {
+		Instant now = now();
+		for (Game game : games.values()) {
+			GameId id = game.id();
+			boolean expired = switch (game.status()) {
+				case FINISHED -> isOlderThan(finishedAt.get(id), finishedGameTtl, now);
+				case WAITING_FOR_PLAYERS -> isOlderThan(createdAt.get(id), unstartedGameTtl, now);
+				case IN_PROGRESS -> false;
+			};
+			// A game that starts between the check and here is removed anyway; its number calls
+			// stop on their own once they find the game gone (see callNextNumber).
+			if (expired && games.remove(id, game)) {
+				createdAt.remove(id);
+				finishedAt.remove(id);
+				log.info("Removed game {} ({})", id, game.status());
+			}
+		}
+	}
+
+	private static boolean isOlderThan(Instant time, Duration ttl, Instant now) {
+		return time != null && !time.plus(ttl).isAfter(now);
+	}
+
+	private Instant now() {
+		return scheduler.getClock().instant();
 	}
 
 	private void cancelLastChance(GameId gameId) {

@@ -50,7 +50,8 @@ class GameControllerTest {
 
 		@Bean
 		GameService gameService(ManualTaskScheduler scheduler) {
-			return new GameService(scheduler, new Random(1), new BingoProperties(Duration.ofSeconds(5), Duration.ofSeconds(30), 3),
+			return new GameService(scheduler, new Random(1), new BingoProperties(Duration.ofSeconds(5), Duration.ofSeconds(30), 3,
+					Duration.ofMinutes(30), Duration.ofHours(1)),
 					GameEventListener.NONE);
 		}
 	}
@@ -101,7 +102,8 @@ class GameControllerTest {
 		mvc.perform(get("/api/games"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[?(@.id == '%s')].playerCount".formatted(gameId)).value(1))
-				.andExpect(jsonPath("$[?(@.id == '%s')].calledCount".formatted(gameId)).value(0));
+				.andExpect(jsonPath("$[?(@.id == '%s')].calledCount".formatted(gameId)).value(0))
+				.andExpect(jsonPath("$[?(@.id == '%s')].createdAt".formatted(gameId)).value("2026-01-01T00:00:00Z"));
 	}
 
 	@Test

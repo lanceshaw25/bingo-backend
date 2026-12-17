@@ -37,6 +37,12 @@ bingo:
   # How many strikes (claims without Bingo) disqualify a player. Disqualified players can
   # still watch.
   max-strikes: 3
+  # Games are removed once they are over, so the list of games does not grow forever: a
+  # finished game this long after it finished (players can still see the result until then),
+  # and a game nobody started this long after it was created. A game in progress always
+  # finishes on its own, after the last number and the last chance.
+  finished-game-ttl: 30m
+  unstarted-game-ttl: 1h
   web:
     # Origins (scheme, host, port) of web pages allowed to use the server from a browser: the
     # REST API's CORS rules and the WebSocket handshake both use this list. Patterns are

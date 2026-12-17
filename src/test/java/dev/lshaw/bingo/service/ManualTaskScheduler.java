@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit;
  * tasks, and {@link #tick()} runs each active one once, as if its delay had passed. Tests stay
  * fast and repeatable because nothing waits on a real clock.
  *
+ * <p>Its clock starts at {@link #NOW} and stands still until a test {@link #advance moves it}.
+ *
  * <p>Only {@link #scheduleWithFixedDelay(Runnable, Instant, Duration)} (repeating) and
  * {@link #schedule(Runnable, Instant)} (one-shot: runs on the next tick, then is done) are
  * supported, since that is all {@link GameService} uses.
@@ -38,6 +40,13 @@ public class ManualTaskScheduler implements TaskScheduler {
 	}
 
 	private final List<ScheduledTask> tasks = new ArrayList<>();
+
+	private Instant now = NOW;
+
+	/** Moves the clock forward. Runs nothing: use {@link #tick()} for that. */
+	public void advance(Duration time) {
+		now = now.plus(time);
+	}
 
 	public List<ScheduledTask> tasks() {
 		return List.copyOf(tasks);
@@ -67,7 +76,7 @@ public class ManualTaskScheduler implements TaskScheduler {
 
 	@Override
 	public Clock getClock() {
-		return Clock.fixed(NOW, ZoneOffset.UTC);
+		return Clock.fixed(now, ZoneOffset.UTC);
 	}
 
 	@Override
