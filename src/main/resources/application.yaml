@@ -37,6 +37,16 @@ spring:
         size: 4
       thread-name-prefix: game-
 
+# Actuator: only /actuator/health is exposed (the default, written out to make it explicit). The
+# load balancer checks it to know the app is up. It is not reachable from the internet: CloudFront
+# only forwards /api and /ws. Graceful shutdown is on by default since Spring Boot 3.4: on SIGTERM
+# the app stops taking requests and lets ones in flight finish.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
 bingo:
   # How long to wait between called numbers.
   call-interval: 5s

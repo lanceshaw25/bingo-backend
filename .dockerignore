@@ -1,0 +1,5 @@
+# Not sent to docker build: build output, editor files, and git history.
+target/
+.git/
+.idea/
+*.iml

@@ -44,6 +44,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-websocket</artifactId>
 		</dependency>
+		<!-- /actuator/health, which the load balancer checks to know the app is up -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
 		<!-- OpenAPI spec at /v3/api-docs and Swagger UI at /swagger-ui.html -->
 		<dependency>
 			<groupId>org.springdoc</groupId>
