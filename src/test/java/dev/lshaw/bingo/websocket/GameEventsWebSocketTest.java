@@ -14,8 +14,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.test.utils.ContainerTestUtils;
 import org.springframework.messaging.converter.SimpleMessageConverter;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
@@ -53,12 +53,9 @@ class GameEventsWebSocketTest {
 	@Autowired
 	private KafkaListenerEndpointRegistry listeners;
 
-	@Autowired
-	private SimpMessagingTemplate messaging;
-
-	private static final String PROBE = "probe";
-
 	private WebSocketStompClient stompClient;
+
+	private ThreadPoolTaskScheduler clientScheduler;
 
 	@BeforeEach
 	void setUp() {
@@ -73,11 +70,17 @@ class GameEventsWebSocketTest {
 		// so SimpleMessageConverter hands over the body bytes whatever the content-type.
 		stompClient = new WebSocketStompClient(new StandardWebSocketClient());
 		stompClient.setMessageConverter(new SimpleMessageConverter());
+		// The client's own timers: it sends heartbeats, notices missing ones, and gives up on a
+		// receipt that never comes. With a scheduler it asks for 10-second heartbeats by default.
+		clientScheduler = new ThreadPoolTaskScheduler();
+		clientScheduler.initialize();
+		stompClient.setTaskScheduler(clientScheduler);
 	}
 
 	@AfterEach
 	void tearDown() {
 		stompClient.stop();
+		clientScheduler.shutdown();
 	}
 
 	/** Opens the WebSocket and does the STOMP CONNECT / CONNECTED handshake. */
@@ -86,15 +89,17 @@ class GameEventsWebSocketTest {
 	}
 
 	/**
-	 * Subscribes, and returns once the subscription is live so the test can make things happen.
-	 *
-	 * <p>SUBSCRIBE gets no reply: Spring's simple broker does not send a RECEIPT for it (only for
-	 * DISCONNECT). So the server sends a probe to the destination until one arrives, then the
-	 * probes are cleared away.
+	 * Subscribes, and returns once the subscription is live so the test can make things happen:
+	 * SUBSCRIBE asks for a receipt, and the server sends RECEIPT once the broker has registered
+	 * it (see {@link SubscribeReceiptInterceptor}).
 	 */
 	private BlockingQueue<String> subscribe(StompSession session, String destination) throws Exception {
 		BlockingQueue<String> received = new LinkedBlockingQueue<>();
-		session.subscribe(destination, new StompFrameHandler() {
+		StompHeaders headers = new StompHeaders();
+		headers.setDestination(destination);
+		headers.setReceipt("sub-receipt");
+		CompletableFuture<Void> live = new CompletableFuture<>();
+		StompSession.Subscription subscription = session.subscribe(headers, new StompFrameHandler() {
 			@Override
 			public Type getPayloadType(StompHeaders headers) {
 				return byte[].class;
@@ -105,13 +110,8 @@ class GameEventsWebSocketTest {
 				received.add(new String((byte[]) payload, StandardCharsets.UTF_8));
 			}
 		});
-		for (int attempt = 0; received.isEmpty(); attempt++) {
-			assertThat(attempt).as("probe attempts before the subscription is live").isLessThan(50);
-			messaging.convertAndSend(destination, PROBE);
-			Thread.sleep(100);
-		}
-		Thread.sleep(200); // let any probes still in flight arrive
-		received.removeIf(PROBE::equals);
+		subscription.addReceiptTask(() -> live.complete(null));
+		live.get(5, TimeUnit.SECONDS);
 		return received;
 	}
 

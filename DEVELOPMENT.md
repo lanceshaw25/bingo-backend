@@ -361,19 +361,9 @@ strategies until the core game works.
 
 ## Known issues
 
-Found while building the React client (milestone 4). Neither blocks
-local development; both should be fixed before a public deployment.
+Found while building the React client (milestone 4). It does not block
+local development, but should be fixed before a public deployment.
 
--   **SUBSCRIBE gets no receipt.** A STOMP client can add a `receipt`
-    header to `SUBSCRIBE` to learn when the subscription is in place,
-    but Spring's simple broker does not answer it. Clients therefore
-    wait a moment (300 ms) before fetching the game view, as
-    `scripts/watch-game.mjs` and the React client do. An event missed in
-    that window is caught by the next event's sequence gap, unless no
-    next event comes for a while (such as a join before the game
-    starts). Fix: send a `RECEIPT` once a subscription is registered,
-    for example from a channel interceptor, and have clients wait for
-    it.
 -   **No STOMP heartbeats.** The server answers `CONNECT` with
     `heart-beat:0,0`, so neither side checks that a quiet connection
     is still alive. A connection that dies silently (a laptop sleeping,

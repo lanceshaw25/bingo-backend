@@ -13,12 +13,14 @@ Game ─▶ Kafka topic ─▶ relay ─▶ STOMP broker ─▶ /topic/games/{ga
 
 1.  Open a WebSocket to `ws://<host>:8080/ws`.
 2.  Send a STOMP `CONNECT` frame; the server answers `CONNECTED`.
-3.  `SUBSCRIBE` to `/topic/games/{gameId}`.
+3.  `SUBSCRIBE` to `/topic/games/{gameId}`, with a `receipt` header
+    (any ID, such as `receipt:sub-0`). The server answers `RECEIPT`
+    with `receipt-id:sub-0` once the subscription is in place.
 4.  Each event arrives as a `MESSAGE` frame with
     `content-type:application/json` and the event as its body.
 
-A subscription gets no reply from the server, and only events published
-after it are delivered. Follow the steps in
+Only events published after the subscription is in place are
+delivered. Follow the steps in
 [Using `sequence` to stay in sync](#using-sequence-to-stay-in-sync) to
 fill in what came before.
 
@@ -130,7 +132,8 @@ The REST game view (`GET /api/games/{gameId}`) has the same `sequence`:
 the last event its state includes. To start following a game, or to
 recover after disconnecting:
 
-1.  Start receiving events, and hold on to them.
+1.  Start receiving events, and hold on to them. Wait for the
+    `SUBSCRIBE` receipt.
 2.  Fetch the game view. Say its `sequence` is 12.
 3.  Drop held and new events with `sequence` 12 or lower; they are
     already in the view. Apply 13 and up, in order.

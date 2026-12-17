@@ -16,7 +16,9 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  *   <li>Open a WebSocket to {@value #ENDPOINT}. This is an HTTP request that the server
  *       "upgrades" to a WebSocket (HTTP status 101).
  *   <li>Send a STOMP {@code CONNECT} frame over it; the server answers {@code CONNECTED}.
- *   <li>Send {@code SUBSCRIBE} with {@code destination:/topic/games/{gameId}}.
+ *   <li>Send {@code SUBSCRIBE} with {@code destination:/topic/games/{gameId}} and, optionally,
+ *       {@code receipt:<id>}; the server answers {@code RECEIPT} once the subscription is live
+ *       (see {@link SubscribeReceiptInterceptor}).
  *   <li>Receive a {@code MESSAGE} frame for each event in that game.
  * </ol>
  *
@@ -82,10 +84,11 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
 	/**
 	 * The {@code clientInboundChannel} carries every frame clients send, before it reaches the
-	 * broker or a {@code @MessageMapping} method. Interceptors here can inspect or reject frames.
+	 * broker or a {@code @MessageMapping} method. Interceptors here can inspect or reject frames,
+	 * or act once they have been handled.
 	 */
 	@Override
 	public void configureClientInboundChannel(ChannelRegistration registration) {
-		registration.interceptors(new ServerOnlyTopicsInterceptor());
+		registration.interceptors(new ServerOnlyTopicsInterceptor(), new SubscribeReceiptInterceptor());
 	}
 }

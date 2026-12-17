@@ -107,16 +107,20 @@ ws.onmessage = ({ data }) => {
   switch (command) {
     case 'CONNECTED':
       console.log(`[connected] ${wsUrl}, watching game ${gameId}`);
-      send(frame('SUBSCRIBE', { id: 'sub-0', destination: `/topic/games/${gameId}` }));
-      // SUBSCRIBE gets no reply, so give it a moment to take effect before fetching the view.
-      // Anything that happens in between is held and sorted out by sequence.
-      setTimeout(fetchGameView, 300);
+      // Ask for a receipt: the server sends RECEIPT once the subscription is in place.
+      send(frame('SUBSCRIBE', { id: 'sub-0', destination: `/topic/games/${gameId}`, receipt: 'subscribed' }));
       break;
     case 'MESSAGE':
       handle(JSON.parse(body));
       break;
     case 'RECEIPT':
-      ws.close();
+      if (headers['receipt-id'] === 'subscribed') {
+        // Events from here on reach us, so the view can be fetched without missing any.
+        // Events arriving while it is fetched are held and sorted out by sequence.
+        fetchGameView();
+      } else {
+        ws.close(); // the receipt for DISCONNECT
+      }
       break;
     case 'ERROR':
       console.error(`[error] ${headers.message}`);
